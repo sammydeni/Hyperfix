@@ -1,5 +1,7 @@
 # Hyperfix
 
+[Download the latest release](https://github.com/sammydeni/Hyperfix/releases/latest) · [Setup guide](app/src/main/assets/SETUP.md)
+
 An independent Android utility for the **Xiaomi 18 Pro CN** running HyperOS. The development build was tested on Android 17 with HyperOS 4.0.33. Other models and firmware builds may use different system services or hardware key codes.
 
 [Read the complete setup guide](app/src/main/assets/SETUP.md) or tap **Setup guide** on the Hyperfix dashboard.
