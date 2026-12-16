@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="386" viewBox="0 0 1280 386" role="img" aria-labelledby="name description">
+  <title id="name">Hyperfix</title>
+  <desc id="description">A HyperOS toolkit for Xiaomi 18 Pro CN. Watch the 30-second tour.</desc>
+  <defs>
+    <path id="star" d="M0 -32 Q2 -2 32 0 Q2 2 0 32 Q-2 2 -32 0 Q-2 -2 0 -32"/>
+    <clipPath id="frame"><rect width="1280" height="386" rx="48"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="386" fill="#17141f"/>
+    <g fill="none" stroke="#483b62" stroke-width="2">
+      <ellipse cx="995" cy="192" rx="367" ry="252" transform="rotate(-27 995 192)"/>
+      <ellipse cx="995" cy="192" rx="410" ry="280" transform="rotate(-27 995 192)"/>
+      <ellipse cx="995" cy="192" rx="454" ry="308" transform="rotate(-27 995 192)"/>
+    </g>
+    <g font-family="DejaVu Sans, sans-serif">
+      <text x="66" y="146" font-size="124" letter-spacing="-7" font-weight="bold" fill="#cfbcff">Hyperfix</text>
+      <text x="74" y="214" font-size="33" letter-spacing="-1" fill="#f6f2ff">Your HyperOS toolkit for Xiaomi 18 Pro CN</text>
+      <rect x="73" y="266" width="321" height="65" rx="32.5" fill="#9ce6cf"/>
+      <path d="M105 286 L105 311 L126 298.5 Z" fill="#241934"/>
+      <text x="141" y="307" font-size="23" font-weight="bold" fill="#241934">Watch the 30s tour</text>
+    </g>
+    <g transform="translate(994 188)">
+      <g fill="#cfbcff">
+        <ellipse rx="101" ry="162"/><ellipse rx="101" ry="162" transform="rotate(36)"/>
+        <ellipse rx="101" ry="162" transform="rotate(72)"/><ellipse rx="101" ry="162" transform="rotate(108)"/>
+        <ellipse rx="101" ry="162" transform="rotate(144)"/>
+      </g>
+      <path d="M-59 0 L-18 40 L66 -44" fill="none" stroke="#291c44" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <use href="#star" x="805" y="83" fill="#ffbfaa"/>
+    <use href="#star" x="1176" y="295" fill="#9ce6cf"/>
+    <circle cx="790" cy="303" r="10" fill="#ffbad9"/>
+    <circle cx="1196" cy="68" r="8" fill="#fff"/>
+  </g>
+</svg>
