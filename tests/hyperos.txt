@@ -1,0 +1,6 @@
+  Estimated power use (mAh):
+    Capacity: 5000, Computed drain: 123
+  UID u0a234: 4.25 fg: 1.2 bg: 0.53
+  Per-app mobile ms per packet:
+    Uid u0a234: 546 (30 packets over 16s 371ms) 2x
+    Uid u0a432: 112 (1 packets over 112ms) 1x

@@ -1,0 +1,3 @@
+<resources>
+ <string name="keeper">Keeps Hyperfix running after it is swiped away from Recents or the phone restarts. It receives no events, does not read the screen and does not filter keys.</string>
+</resources>

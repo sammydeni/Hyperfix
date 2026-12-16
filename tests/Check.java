@@ -1,0 +1,300 @@
+package app.hyperfix.android;
+class Check {
+ public static void main(String[] args) throws Exception {
+ String physical="add device 3: /dev/input/event12\n  name:     \"gpio-keys\"\n  location: \"gpio-keys/input0\"\n    KEY (0001): 0073  02b1 \n";
+ String virtual=physical.replace("event12","event8").replace("gpio-keys/input0","xiaomi-ai-remapper/pass-through");
+ if(!"/dev/input/event12".equals(HardwareKey.physicalNode(virtual+physical)) ||
+    HardwareKey.physicalNode(physical+physical)!=null || HardwareKey.physicalNode(virtual)!=null ||
+    HardwareKey.physicalNode(physical.replace("02b1","0074"))!=null)throw new AssertionError("Nodo fisico");
+ HardwareKey key=new HardwareKey();
+ java.nio.ByteBuffer e=java.nio.ByteBuffer.allocate(24).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+ e.putShort(16,(short)1).putShort(18,(short)689);
+ if(key.completed(e) || key.completed(e.putShort(18,(short)115).putInt(20,1)) ||
+    key.completed(e.putShort(18,(short)689).putInt(20,0)) || key.completed(e.putInt(20,1)) ||
+    key.completed(e.putInt(20,2)) || key.completed(e.putShort(16,(short)0).putInt(20,0)) ||
+    !key.completed(e.putShort(16,(short)1)) || key.completed(e)) throw new AssertionError("Sequenza AI");
+ if(HardwareKey.remapping(physical) || !HardwareKey.remapping(physical+virtual))
+  throw new AssertionError("Rimappatura");
+ for(long us:new long[]{120000,279999,280000,550000,1500000,-1}){
+  key.completed(e.putLong(0,5).putLong(8,900000).putInt(20,1));
+  long end=5900000+us;
+  if(!key.completed(e.putLong(0,end/1000000).putLong(8,end%1000000).putInt(20,0)) ||
+     key.shortPress()!=(us>=0 && us<280000))throw new AssertionError("Durata "+us);
+ }
+ Gestures g=new Gestures();
+ if(g.pollTimeout(410000,Long.MAX_VALUE)!=-1 || g.pollTimeout(10,300010)!=300000 ||
+    g.pollTimeout(300010,300010)!=0)throw new AssertionError("Scadenza ascolto");
+ if(g.up(100000,100000,100)!=Gestures.Action.NONE || g.pollTimeout(100,Long.MAX_VALUE)!=300 ||
+    g.pollTimeout(100,120)!=20 || g.expire(399)!=Gestures.Action.NONE ||
+    g.expire(400)!=Gestures.Action.SINGLE || g.expire(401)!=Gestures.Action.NONE)
+  throw new AssertionError("Singola");
+ g.up(100000,100000,100);
+ g.down(400000);
+ if(g.expire(410)!=Gestures.Action.NONE || g.up(500000,100000,500)!=Gestures.Action.DOUBLE ||
+    g.expire(999)!=Gestures.Action.NONE)throw new AssertionError("Doppia");
+ if(g.up(1200000,280000,1200)!=Gestures.Action.LONG || g.expire(1600)!=Gestures.Action.NONE)
+  throw new AssertionError("Lunga");
+ // HyperOS takes over at 300 ms: a 400 ms press, even as a second press, never runs a Hyperfix action.
+ g.up(1300000,100000,1300);g.down(1450000);
+ if(g.up(1850000,400000,1850)!=Gestures.Action.LONG || g.expire(5000)!=Gestures.Action.NONE ||
+    g.up(6000000,279999,6000)!=Gestures.Action.NONE || g.expire(6300)!=Gestures.Action.SINGLE)
+  throw new AssertionError("Lunga di HyperOS");
+ g.up(1800000,100000,1800);
+ g.reset();
+ if(g.expire(2300)!=Gestures.Action.NONE)throw new AssertionError("Annullamento");
+ String battery="  AC powered: false\n  USB powered: false\n  status: 3\n  level: 80\n  scale: 100\n";
+ String stats="  Start clock time: start\n  Time on battery: 1h 2s 10ms (90%) realtime\n  Time on battery screen off: 50m (80%) realtime\n";
+ String begin=Discharge.snapshot(battery,stats,"Magic Rear",6000000);
+ String end=Discharge.snapshot(battery.replace("80","78"),stats.replace("1h","2h").replace("50m","1h 50m"),"Magic Rear",9600000);
+ if(!Discharge.compare(begin,end).contains("2.00 points/h") ||
+    Discharge.compare(begin,end.replace("Magic Rear","Hyperfix"))!=null ||
+    Discharge.compare(begin,end.replace("9600000","9800000"))!=null ||
+    Discharge.compare(begin,end.replace("start","reset"))!=null ||
+    !Discharge.plugged(battery.replace("false","true")) ||
+    !Discharge.plugged(battery.replace("status: 3","status: 2")))throw new AssertionError("Scarica");
+ if(!FcmStatus.millet("a.b, com.google.android.gms, c.d").equals("present") ||
+    !FcmStatus.millet("com.google.android.gms.extra").equals("missing") ||
+    !FcmStatus.millet("null").equals("unreadable") ||
+    !FcmStatus.millet("Permission denied").equals("unknown format"))throw new AssertionError("MILLET");
+ String tcp="  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"+
+   "   0: 010200C0:B828 056433C6:146C 01 00000000:00000000 00:00000000 00000000 10255 0 1 1\n"+
+   "   1: 010200C0:B829 056433C6:146D 01 00000000:00000000 00:00000000 00000000 10999 0 1 1\n";
+ String gcm="SERVICE com.google.android.gms/.gcm.GcmService abc pid=1 user=0\n  Client:\n    DeviceID: SEGRETO\n"+
+   "    streamId=1/1,connects=7,failedLogins=0\n    Is client connected: true\n"+
+   "    12-15 20:19:03.531 net=1: Received a.b 0:111%SEGRETO\n"+
+   "    12-15 20:19:03.883 net=1: Successful broadcast to a.b (id=0:111%SEGRETO time=3ms)\n"+
+   "    12-15 21:22:00.773 net=1: Client Entering doze\n"+
+   "    12-15 21:23:00.000 net=1: Received c.d 0:222%SEGRETO\n"+
+   "    12-15 21:23:00.003 net=1: Failed to broadcast to stopped app c.d (id=0:222%SEGRETO time=3ms)\n"+
+   "    12-15 21:26:13.596 net=1: Client Exiting doze\n    12-16 00:01:00.000 net=1: Received a.b 0:3%X\n";
+ String gz="Settings:\nGreezer History : \n"+
+   "2026-12-15T10:09:07.1 - LM FZ [10345] uid = [ 10296 10255 ]\n"+
+   "2026-12-15T10:10:21.1 - FZ uid = 10255 pid = [ 9 ]  reason : tobg\n"+
+   "2026-12-15T10:10:22.1 - FZ uid = 102550 pid = [ 9 ]\n"+
+   "2026-12-15T21:36:17.2 - THAW uid = 10255 pid = [ 9 ]\n"+
+   "IM mGmsLimitEnabled : false\n======== Greeze Stats ========\n"+
+   "  [com.google.android.gms] uid=10255\n    frozen=0s  bg=79870s  live=80606s  rate=0.00\n"+
+   "    latestNoControl: duration=115s reason=NO_RESTRICT_APP|whiteapp\n  [x.y] uid=10256\n";
+ String fcm=FcmStatus.report(cmd -> switch(cmd[0]){
+  case "/system/bin/settings" -> cmd[3].equals("MILLET_NO_RESTRICT_APP")?"a.b, com.google.android.gms":"x.y_com.google.android.gms";
+  case "/system/bin/cmd" -> "system,"+FcmStatus.GOOGLE+",10255\nuser,"+FcmStatus.FIX+",10356\n";
+  case "/system/bin/pm" -> cmd[3].equals("-U")?"package:com.google.android.gms.policy uid:1\npackage:com.google.android.gms uid:10255\n":"package:"+cmd[cmd.length-1]+"\n";
+  case "/system/bin/pidof" -> cmd[1].endsWith(":guard")?"":"1234";
+  case "/system/bin/cat" -> tcp;
+  case "/system/bin/dumpsys" -> cmd[3].equals("greezer")?gz:gcm;
+  default -> throw new AssertionError("Comando FCM imprevisto");
+ });
+ System.out.println(fcm);
+ for(String want:new String[]{"Process · running\nDoze exemption · system","Process · not found\nDoze exemption · user","FCM socket · established, port 5228",
+   "GMS client · connected","Connections counted by GMS · 7","GMS LOG 12-15 20:19 → 12-16 00:01","Received · 3\nDelivered · 1\nFailed · 1",
+   "Received during Doze · 1","app stopped · 1 app\n  - c.d\n","HyperOS GMS limiter · off","GMS frozen · 0 s of 22 h 23 min",
+   "via NO_RESTRICT_APP","GMS freezes · 2\nFreeze log · 12-15 10:09 → 21:36","PowerKeeper MILLET list · present","game list) · GMS present",
+   "\nGREEZER\n","\nCONFIGURATION\n","\nGOOGLE PLAY SERVICES\nApp · enabled","\nHYPEROS FCM FIX\nApp · enabled"})
+  if(!fcm.contains(want))throw new AssertionError("Stato FCM: "+want);
+ if(fcm.contains("1234")||fcm.contains("SEGRETO")||fcm.contains("056433C6")||fcm.contains("10999"))throw new AssertionError("Dati FCM esposti");
+ if(!FcmStatus.socket(tcp.replace(" 10255 "," 1 "),10255).equals("FCM socket · none established by GMS") || !FcmStatus.socket("Permission denied",1).contains("unreadable") ||
+    !FcmStatus.gcm("No services").contains("not available") || !FcmStatus.night("null").equals("not set") ||
+    !FcmStatus.night("com.google.android.gms.x").equals("GMS missing") || !FcmStatus.greezer("",1).contains("not available"))
+  throw new AssertionError("Casi limite FCM");
+ if(FcmStatus.report(cmd->"package:com.google.android.gms.extra").contains("· enabled") || !FcmStatus.report(cmd->"").contains("App · not installed"))
+  throw new AssertionError("Stato FCM");
+ if(!"com.google.android.gms".equals(FcmGuard.withGms("null\n")) || FcmGuard.withGms("a.b, com.google.android.gms")!=null ||
+    FcmGuard.withGms("Permission denied")!=null || !"a.b, c.d, com.google.android.gms".equals(FcmGuard.withGms("a.b, c.d\n")) ||
+    !FcmGuard.kept("a.b, c.d","c.d, a.b, com.google.android.gms") || FcmGuard.kept("a.b, c.d","a.b, com.google.android.gms"))
+  throw new AssertionError("MILLET guard");
+ for(boolean fixRunning:new boolean[]{true,false}){
+  java.util.List<String> writes=new java.util.ArrayList<>();
+  String[] millet={"a.b, c.d\n"};
+  boolean[] socket={false};
+  FcmStatus.Query q=cmd->{
+   String c=String.join(" ",cmd);
+   if(cmd[0].equals("/system/bin/pidof"))return fixRunning?"4321\n":"";
+   if(c.startsWith("/system/bin/settings get system MILLET_NO_RESTRICT_APP"))return millet[0];
+   if(c.startsWith("/system/bin/settings put system MILLET_NO_RESTRICT_APP ")){writes.add(c);millet[0]=cmd[4]+"\n";return "";}
+   if(cmd[0].equals("/system/bin/pm"))return "package:com.google.android.gms uid:10255\n";
+   if(cmd[0].equals("/system/bin/cat"))return socket[0]?tcp:tcp.replace(" 10255 "," 1 ");
+   if(c.startsWith("/system/bin/dumpsys -t 10 activity service"))return gcm;
+   if(c.equals("/system/bin/dumpsys -t 5 connectivity --short"))return "Active default network: 138\n";
+   if(cmd[0].equals("/system/bin/am")||cmd[0].equals("/system/bin/dumpsys")){writes.add(c);return "";}
+   throw new AssertionError("Comando guardia imprevisto: "+c);
+  };
+  FcmGuard.State st=new FcmGuard.State();
+  FcmGuard.step(q,st,0,"01:00");
+  FcmGuard.step(q,st,30000,"01:01");
+  socket[0]=true;
+  FcmGuard.step(q,st,60000,"01:02");
+  FcmGuard.step(q,st,FcmGuard.GREEZER_MS,"01:15");
+  if(fixRunning){
+   if(!writes.isEmpty() || st.missingSeen!=4 || st.socketMissing!=2 || !st.mode.startsWith("observer"))throw new AssertionError("Osservatore: "+writes);
+  }else{
+   long puts=writes.stream().filter(w->w.contains(" put ")).count();
+   long reconnects=writes.stream().filter(w->w.contains("GCM_RECONNECT")).count();
+   long greezer=writes.stream().filter(w->w.contains("greezer IM GMS disable")).count();
+   if(puts!=1 || st.repairs!=1 || reconnects!=1 || greezer!=2 || !millet[0].equals("a.b, c.d, com.google.android.gms\n"))
+    throw new AssertionError("Protezione attiva: "+writes);
+  }
+  System.out.println(FcmGuard.describe(st,true));
+ }
+ {
+  FcmGuard.State st=new FcmGuard.State();
+  FcmGuard.collect(gcm,st);
+  if(st.received!=0)throw new AssertionError("Baseline GMS");
+  FcmGuard.collect(gcm+"    12-16 00:02:00.000 net=1: Client Entering doze\n    12-16 00:03:00.000 net=1: Received x.y 0:9%SEGRETO\n"
+    +"    12-16 00:03:00.100 net=1: Successful broadcast to x.y (id=0:9%SEGRETO)\n    12-16 00:04:00.000 net=1: Client Exiting doze\n",st);
+  FcmGuard.collect(gcm.replace("connects=7","connects=9")+"    12-16 00:04:00.000 net=1: Client Exiting doze\n",st);
+  String d=FcmGuard.describe(st,true);
+  if(st.received!=1 || st.dozeReceived!=1 || st.dozeWindows!=1 || st.delivered!=1 || !d.contains("New GMS connections · 2") || d.contains("SEGRETO") || d.contains("x.y"))
+   throw new AssertionError("Storico GMS: "+d);
+ }
+ // No default network (Nighttime mode): socket gaps are not counted and no reconnect is sent.
+ {
+  java.util.List<String> writes=new java.util.ArrayList<>();
+  FcmGuard.State st=new FcmGuard.State();
+  FcmStatus.Query q=cmd->{
+   String c=String.join(" ",cmd);
+   if(cmd[0].equals("/system/bin/pidof"))return "";
+   if(cmd[0].equals("/system/bin/settings"))return "a.b, com.google.android.gms\n";
+   if(cmd[0].equals("/system/bin/pm"))return "package:com.google.android.gms uid:10255\n";
+   if(cmd[0].equals("/system/bin/cat"))return tcp.replace(" 10255 "," 1 ");
+   if(c.equals("/system/bin/dumpsys -t 5 connectivity --short"))return "NetworkProviders\nActive default network: none\n";
+   if(c.contains("greezer"))return "";
+   if(c.startsWith("/system/bin/dumpsys -t 10 activity service"))return gcm;
+   writes.add(c);return "";
+  };
+  for(int i=0;i<3;i++)FcmGuard.step(q,st,i*30000L,"03:0"+i);
+  String d=FcmGuard.describe(st,true);
+  if(!writes.isEmpty() || st.socketMissing!=0 || st.noNetwork!=3 || st.reconnects!=0 || !d.contains("No network · 3 times, last 03:02"))
+   throw new AssertionError("Senza rete: "+writes+"\n"+d);
+ }
+ // A message retried on each reconnect counts once.
+ {
+  FcmGuard.State st=new FcmGuard.State();
+  FcmGuard.collect(gcm,st);
+  String f="    12-16 00:0%d:00.000 net=1: Failed to broadcast to stopped app x.y (id=0:7%%SEGRETO time=1ms priority=NORMAL)\n";
+  FcmGuard.collect(gcm+String.format(f,5)+String.format(f,6)+String.format(f,7).replace("0:7%","0:8%"),st);
+  if(st.failed!=2)throw new AssertionError("Fallimenti ripetuti: "+st.failed);
+  String r=FcmStatus.gcm(gcm+"    12-16 00:05:00.000 net=1: Disconnect since no networks are available\n"+String.format(f,6)+String.format(f,7)
+    +"    12-16 07:08:27.592 net=-1: Active network is now GcmNetwork{137 Cell(0)}\n");
+  if(!r.contains("Phone offline · 1 period\nLast offline · 12-16 00:05 → 07:08") || !r.contains("Failed · 2") || r.contains("SEGRETO"))
+   throw new AssertionError("Registro senza rete: "+r);
+ }
+ // Auto unstop: only chosen apps that are stopped, only as the single writer.
+ for(boolean fixRunning:new boolean[]{true,false}){
+  java.util.List<String> unstopped=new java.util.ArrayList<>();
+  FcmGuard.State st=new FcmGuard.State();
+  st.started=1;
+  st.unstop=FcmGuard.packages(" a.chosen, b.running ,bad name;rm,x, c.notstopped ,a.chosen");
+  if(!st.unstop.equals(java.util.List.of("a.chosen","b.running","c.notstopped")))throw new AssertionError("Elenco app: "+st.unstop);
+  FcmGuard.step(cmd->{
+   String c=String.join(" ",cmd);
+   if(cmd[0].equals("/system/bin/pidof"))return fixRunning?"1\n":"";
+   if(cmd[0].equals("/system/bin/settings"))return "com.google.android.gms\n";
+   if(c.equals("/system/bin/cmd package list packages -U --user 0 --show-stopped"))
+    return "package:a.chosen stopped=true uid:10001\npackage:z.other stopped=true uid:10002\npackage:c.notstopped stopped=false uid:10003\n";
+   if(c.startsWith("/system/bin/cmd package unstop --user 0 ")){unstopped.add(cmd[5]);return "";}
+   return "";
+  },st,0,"09:00");
+  if(fixRunning?!unstopped.isEmpty():!unstopped.equals(java.util.List.of("a.chosen")) || st.unstopped!=1 || !FcmGuard.describe(st,true).contains("WAKE CLOSED APPS\nApps chosen · 3\nWake-ups · 1, last 09:00"))
+   throw new AssertionError("Auto unstop: "+unstopped);
+  if(!fixRunning && FcmGuard.load(FcmGuard.save(st)).unstopped!=1)throw new AssertionError("Riattivazioni salvate");
+ }
+ // Counters survive a worker restart; GMS's connect counter may restart after a reboot.
+ {
+  FcmGuard.State st=new FcmGuard.State();
+  st.started=1797400000000L;st.checks=26;st.noNetwork=5;st.lastNoNetwork="05:37";st.lastMilletEvent="01:00 · GMS assente · ripristinato";
+  FcmGuard.collect(gcm,st);
+  FcmGuard.State back=FcmGuard.load(FcmGuard.save(st));
+  if(back==null || back.checks!=26 || back.noNetwork!=5 || !back.lastNoNetwork.equals("05:37") || back.started!=st.started
+     || !back.lastMilletEvent.equals(st.lastMilletEvent) || !back.lastEvent.equals(st.lastEvent) || back.connectsLast!=7)
+   throw new AssertionError("Storico salvato: "+FcmGuard.save(st));
+  FcmGuard.collect(gcm.replace("connects=7","connects=3"),back);
+  if(back.connectsNew!=3 || !FcmGuard.describe(back,true).contains("New GMS connections · 3") || FcmGuard.save(back).contains("SEGRETO"))
+   throw new AssertionError("Contatore GMS azzerato");
+  if(FcmGuard.load(null)!=null || FcmGuard.load("x=1")!=null || FcmGuard.load("v=1\nchecks=abc\nstarted=5\n")!=null)
+   throw new AssertionError("Storico non valido");
+ }
+ // PowerKeeper rewrites between the two reads: no write.
+ {
+  String[] reads={"a.b\n","a.b, x.y\n"};int[] n={0};boolean[] put={false};
+  FcmGuard.State st=new FcmGuard.State();
+  FcmGuard.step(cmd->{
+   if(cmd[0].equals("/system/bin/pidof"))return "";
+   if(cmd[0].equals("/system/bin/settings"))
+    {if(cmd[1].equals("put"))put[0]=true;return reads[Math.min(n[0]++,1)];}
+   return "";
+  },st,0,"02:00");
+  if(put[0] || !st.lastMilletEvent.contains("retry later"))throw new AssertionError("Compare and set");
+ }
+ // Monet: the worker only writes values rebuilt from a validated spec.
+ {
+  String backup="{\"android.theme.customization.color_source\":\"preset\",\"android.theme.customization.theme_style\":\"TONAL_SPOT\",\"android.theme.customization.color_both\":\"0\",\"_applied_timestamp\":1704067200000,\"android.theme.customization.system_palette\":\"34846F\"}";
+  String wall="{\"android.theme.customization.color_source\":\"home_wallpaper\",\"android.theme.customization.theme_style\":\"TONAL_SPOT\",\"android.theme.customization.color_both\":\"1\",\"_applied_timestamp\":1704067200001}";
+  if(!"preset|TONAL_SPOT|34846F|0".equals(Monet.spec(backup)) || !"home_wallpaper|TONAL_SPOT||1".equals(Monet.spec(wall)) ||
+     !"home_wallpaper|TONAL_SPOT||1".equals(Monet.spec("null")) || !Monet.describe(backup).equals("Fixed colour #34846F · style Tonal spot (default)"))
+   throw new AssertionError("Lettura Monet");
+  String j=Monet.json(Monet.spec(backup),5);
+  if(!Monet.spec(backup).equals(Monet.spec(j)) || !j.endsWith("\"_applied_timestamp\":5}") || !j.contains("system_palette\":\"34846F"))
+   throw new AssertionError("Ripristino Monet "+j);
+  String w=Monet.json(Monet.with(Monet.spec(backup),"home_wallpaper",null,null),6);
+  if(w.contains("system_palette") || !w.contains("home_wallpaper") || !w.contains("color_both\":\"0"))throw new AssertionError("Sfondo "+w);
+  if(!"preset|VIBRANT|1E6FD9|1".equals(Monet.with(Monet.with(Monet.spec(wall),"preset",null,"1E6FD9"),null,"VIBRANT",null)))
+   throw new AssertionError("Modifica Monet");
+  for(String bad:new String[]{"preset|TONAL_SPOT|12345|1","preset|TONAL_SPOT|12345G|1","home_wallpaper|TONAL_SPOT|34846F|1",
+     "home_wallpaper|NOPE||1","home_wallpaper|TONAL_SPOT||2","x\",\"y|TONAL_SPOT||1","preset|TONAL_SPOT|34846F\"}|1",null})
+   if(Monet.json(bad,1)!=null)throw new AssertionError("Monet non valido "+bad);
+  if(Monet.spec("{\"android.theme.customization.color_source\":\"preset\",\"android.theme.customization.system_palette\":\"zz\"}")!=null)
+   throw new AssertionError("Valore sconosciuto");
+ }
+ // AI key actions: only known ids, valid package names and each key once.
+ {
+  KeyActions.Config d=KeyActions.parse(KeyActions.DEFAULT);
+  if(d==null || !d.single.equals("circle") || !d.twice.equals("camera") || d.locked || d.vibrate || !d.format().equals(KeyActions.DEFAULT))
+   throw new AssertionError("Azioni predefinite");
+  KeyActions.Config c=KeyActions.parse("single=torch;double=app:com.android.chrome;locked=1;vibrate=1");
+  if(c==null || !c.twice.equals("app:com.android.chrome") || !c.locked || !c.vibrate || KeyActions.parse(c.format())==null)
+   throw new AssertionError("Azioni scelte");
+  for(String bad:new String[]{null,"","single=rm","single=app","single=app:x;y","single=app:com.x y","single=app:noDots","single=torch;single=camera",
+    "locked=2","vibrate=yes","extra=1","single=app:com.a;double=camera;locked=0;vibrate=0;x","single=app:"+"a.b".repeat(60)})
+   if(KeyActions.parse(bad)!=null)throw new AssertionError("Azione non valida accettata: "+bad);
+  if(!KeyActions.safe("torch") || !KeyActions.safe("camera") || KeyActions.safe("app:com.android.chrome") || KeyActions.safe("circle"))
+   throw new AssertionError("Azioni a schermo bloccato");
+  if(KeyActions.IDS.length!=KeyActions.NAMES.length || !KeyActions.name("none").equals("No action"))throw new AssertionError("Nomi azioni");
+  Gestures q=new Gestures();q.doubleEnabled=false;q.down(0);
+  if(q.up(100000,100000,100)!=Gestures.Action.SINGLE || q.expire(10000)!=Gestures.Action.NONE || q.up(1000000,600000,1000)!=Gestures.Action.LONG)
+   throw new AssertionError("Pressione singola immediata");
+ }
+ String p="package:com.google.android.gms uid:10234\npackage:com.google.android.googlequicksearchbox uid:10432\npackage:other uid:10333\npackage:app.hyperfix.android uid:10333";
+ if(!Report.brief("1d 14h 51m 14s 15ms (96.3%) realtime, 17h uptime",false).equals("1d 14h") || !Report.brief("15h 22m 12s 158ms (39.6%) 190x",true).equals("15h 22m (39.6%)")
+    || !Report.brief("476ms",false).equals("476ms") || !Report.brief("",false).equals("—"))throw new AssertionError("Durate");
+ String r=Report.parse(p,"Time on battery: 20h\n Estimated power use (mAh):\n Uid u0a234: 5.32 ( cpu=1 )\n Uid 10333: 12.3\n u0a234:\n TOTAL wake: 7s 345ms blamed partial, 1m 11s 84ms actual partial\n");
+ System.out.println(r);
+ for(String file:args){
+  String report=Report.parse(p,java.nio.file.Files.readString(java.nio.file.Path.of(file)));
+  if(!report.contains("Play Services · 4.3 mAh") ||
+     !report.contains("Google · —") || report.contains("112.0 mAh"))
+   throw new AssertionError(report);
+ }
+ if(!r.contains("TRACKED APPS\nHyperfix (shared UID) · 12.3 mAh\nPlay Services · 5.3 mAh\n  Partial wakelocks · 1m 11s\nGoogle · —")||!r.contains("TOP 10 APPS\nShared UID 10333 · 12.3 mAh\nPlay Services · 5.3 mAh")||!r.contains("On battery · 20h\nScreen on · —")||r.contains("package:")||!Report.parse(p,"").contains("No mAh"))throw new AssertionError();
+ String shared=Report.share(r);
+ if(!shared.contains("Hyperfix (shared UID) · 12.3 mAh") || shared.contains("10333") || shared.contains("Play Services") || shared.contains("TOP 10") || shared.contains("package:"))throw new AssertionError(shared);
+ java.util.function.BiFunction<String,String,String> alarm=(head,rest)->"    "+head+"\n      tag="+rest.split("@")[0]+"\n      whenElapsed="+rest.split("@")[1]+" maxWhenElapsed=+1h\n      operation=PendingIntent{1: x}\n";
+ String dump="Current Alarm Manager state:\n  Next alarm clock information: \n    user:0 time:1797490800000 = 2026-12-17 07:00:00 = +12h50m3s1ms\n  \n  5 pending alarms: \n"
+  +alarm.apply("ELAPSED #1: Alarm{a type 3 origWhen 1 whenElapsed 2 android}","*alarm*:miui.intent.action.CHECK_TIME_UP@+3h2m")
+  +alarm.apply("RTC #2: Alarm{b type 1 origWhen 1 whenElapsed 2 android}","*alarm*:android.intent.action.DATE_CHANGED@+5h1m")
+  +alarm.apply("ELAPSED #3: Alarm{c type 3 origWhen 1 whenElapsed 2 android}","*alarm*:TIME_TICK@+20s")
+  +alarm.apply("RTC_WAKEUP #4: Alarm{d type 0 origWhen 1 whenElapsed 2 com.example.notes}","*walarm*:com.example.notes.REMINDER@+2h")
+  +alarm.apply("ELAPSED #5: Alarm{e type 3 origWhen 1 whenElapsed 2 com.android.nfc}","*alarm*:android.nfc.WATCHDOG@-34s974ms")
+  +"  LazyAlarmStore stats:\n    tag=*alarm*:ignored\n";
+ String strip="[^\n]*\n(      [^\n]*\n){3}";
+ AlarmList before=AlarmList.parse(dump);
+ AlarmList after=AlarmList.parse(dump.replace("+12h50m3s1ms","+12h50m1s7ms")
+   .replaceAll("    ELAPSED #1:"+strip,"").replaceAll("    RTC #2:"+strip,"").replaceAll("    ELAPSED #5:"+strip,""));
+ if(before.pending.size()!=5 || before.find(AlarmList.DRM)==null || before.find(AlarmList.DRM).in!=10920000L || after.find(AlarmList.DRM)!=null
+    || !AlarmList.lost(before,after,true).equals(java.util.List.of("android.intent.action.DATE_CHANGED"))
+    || !AlarmList.lost(before,after,false).isEmpty() || !before.clocks.equals(after.clocks) || before.count(true)!=3 || after.count(true)!=1
+    || AlarmList.duration("--")!=Long.MAX_VALUE || AlarmList.duration("-1m5ms")!=-60005L)
+  throw new AssertionError("Allarmi prima/dopo il blocco del controllo dei temi: "+AlarmList.lost(before,after,true)+" "+after.pending.size());
+ AlarmList gone=AlarmList.parse(dump.replace("com.example.notes}","com.example.notes2}"));
+ if(!AlarmList.lost(before,gone,false).equals(java.util.List.of("com.example.notes.REMINDER (com.example.notes)")))throw new AssertionError("Allarmi di altre app");
+ }
+}
