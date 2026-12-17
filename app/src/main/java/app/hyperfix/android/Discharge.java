@@ -4,7 +4,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// Only aggregate data crosses Binder. No app usage history, package names or raw dumps.
+// First line is also compatible with samples taken before version 1.43.
 final class Discharge {
  private static String field(String dump,String name){
   Matcher m=Pattern.compile("(?m)^[ \\t]*"+Pattern.quote(name)+":[ \\t]*([^\\r\\n]+)").matcher(dump);
@@ -29,19 +29,25 @@ final class Discharge {
   if(end==0 || !field.substring(end).trim().startsWith("("))throw new IllegalArgumentException("duration");
   return total;
  }
+ static boolean powered(String battery){
+  return Pattern.compile("(?im)^\\s*\\w+ powered:\\s*true\\s*$").matcher(battery).find();
+ }
  static boolean plugged(String battery){
-  return Pattern.compile("(?im)^\\s*\\w+ powered:\\s*true\\s*$").matcher(battery).find()
-    || !field(battery,"status").equals("3");
+  return powered(battery) || !field(battery,"status").equals("3");
  }
  static String snapshot(String battery,String stats,String mode,long elapsed){
-  if(plugged(battery))return "Unplug the charger and wait for discharge to start.";
+  return snapshot(battery,stats,mode,elapsed,false);
+ }
+ static String snapshot(String battery,String stats,String mode,long elapsed,boolean atConnection){
+  if(atConnection && !powered(battery))return "Power disconnected before the reading.";
+  if(!atConnection && plugged(battery))return "Unplug the charger and wait for discharge to start.";
   int level=Integer.parseInt(field(battery,"level"));
   if(!field(battery,"scale").equals("100") || level<0 || level>100)throw new IllegalArgumentException("level");
   return "S|"+mode+"|"+elapsed+"|"+field(stats,"Start clock time")+"|"+level+"|"+
     duration(field(stats,"Time on battery"))+"|"+duration(field(stats,"Time on battery screen off"));
  }
  static String compare(String first,String second){
-  String[] a=first.split("[|]"),b=second.split("[|]");
+  String[] a=first.split("\n",2)[0].split("[|]"),b=second.split("\n",2)[0].split("[|]");
   if(a.length!=7 || b.length!=7 || !a[1].equals(b[1]) || !a[3].equals(b[3]))return null;
   long elapsed=Long.parseLong(b[2])-Long.parseLong(a[2]);
   long discharge=Long.parseLong(b[5])-Long.parseLong(a[5]);

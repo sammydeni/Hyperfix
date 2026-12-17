@@ -22,7 +22,7 @@ final class Resume {
    if(p.getBoolean("wantFcm",false) && !Bridge.peek(a,15,"0|").startsWith("1|")){
     // After an update the old worker may still be shutting down: retry before giving up.
     String r="";
-    for(int n=0;n<3 && !r.startsWith("1|");n++){if(n>0)Thread.sleep(1500);r=Bridge.execute(a,13,p.getString("fcmState",null));}
+    for(int n=0;n<3 && !r.startsWith("1|");n++){if(n>0)Thread.sleep(1500);r=Bridge.execute(a,13,Bridge.savedFcm(a));}
     if(r.startsWith("1|"))Bridge.sendUnstop(a);
     done.add(r.startsWith("1|")?"FCM protection resumed":"FCM protection not resumed · "+r.replaceFirst("^0[|]",""));
    }

@@ -39,7 +39,15 @@ Set Single press to Circle to Search in Hyperfix. Press the AI button on a norma
 
 Open Alerts → FCM protection. Use FCM details → Full check now to check Google Play services and the push connection. Grant notification permission to each receiving app and check its battery restrictions.
 
-Wake closed apps is optional. Choose only apps you want Hyperfix to reactivate after closing them. Test with a real message while the screen is off. A connected client alone does not confirm delivery.
+Open History → Last 24 hours to review recent Play services events. Filter by app, failures or network and Doze. An app filter keeps network events for context. A successful handoff does not prove a notification was displayed. Retries count as separate attempts. Hyperfix stores event times, types and package names locally, without notification text or message IDs. The window depends on available Android logs and the local limit of 2,000 events or about 110 KB. Clear removes the timeline. Stopping FCM protection clears its stored history and counters.
+
+Under App protection → Manage apps, FCM marks apps with a visible push receiver or messaging service. This does not confirm active registration. Other launchable apps can be selected manually. Only the main phone profile is supported.
+
+Auto unstop clears the stopped state for selected apps while FCM protection runs. Aurogon FCM adds a HyperOS rule allowing the push broadcast when an app is frozen. HyperOS Autostart and Battery change the system settings for that app. Exemptions may increase battery use.
+
+Nighttime protection is experimental and off by default. It adds a Google Play services exemption that can also apply during the day. Deep Doze stays enabled. If Nighttime mode disconnects the network, messages must wait for connectivity.
+
+Stopping FCM protection pauses checks. Undo system changes individually before uninstalling. Test with a real message while the screen is off. A connected client alone does not confirm delivery.
 
 ## 6. Install APKs
 
@@ -55,6 +63,8 @@ Theme protection is optional and can cancel unrelated system alarms. Leave it of
 
 ## 8. Battery and privacy
 
-Open Battery → Read usage for local Android estimates. Copy summary excludes the app list. For a discharge measurement, unplug the phone, start a measurement and finish before charging or rebooting.
+Open Battery → Read usage for local Android estimates. Copy summary excludes the app list. Battery → Discharge starts a measurement when you unplug and saves it in Measurement history when you reconnect power. Both switches are on by default. Keep Shizuku and Hyperfix Accessibility running. Avoid rebooting during a measurement. If automatic finish is off, tap Finish before charging.
 
-Settings, app selections and saved wallpapers stay on the device. Review diagnostics before sharing. To stop using Hyperfix, turn off its active features, revoke Shizuku access and disable its Accessibility service.
+Finish opens a report for the measured interval. Tap an app for foreground, background and foreground service estimates. The display bar splits time, not energy. Use Measurement history to reopen the last seven reports. A previous summary can be reopened without per-app data. Android rounds energy readings, and brief tests can show no level change. Compare longer, similar sessions.
+
+Settings, app selections, usage reports and saved wallpapers stay on the device. Review diagnostics before sharing. To stop using Hyperfix, turn off its active features, revoke Shizuku access and disable its Accessibility service.

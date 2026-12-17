@@ -8,12 +8,16 @@ public final class Worker extends Binder {
  public Worker(android.content.Context context){KeyRunner.context=context;}
  @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags) throws RemoteException {
   if(code==16777115){System.exit(0);return true;}
-  if(code<1 || code>27 || code==22 || code==24 || code==25 || reply==null) return false;
+  if(code<1 || code>31 || code==22 || code==24 || code==25 || reply==null) return false;
   data.enforceInterface("app.hyperfix.android.start");
   if(code==23)return wallpaper(reply,data.dataAvail()>0 && "lock".equals(data.readString()));
   String result;
   try {
-   if(code==27)result=ApkInstall.handle(data);
+   if(code==31)result=sample(true);
+   else if(code==30)result=FcmLoop.history(data.dataAvail()>0&&"clear".equals(data.readString()));
+   else if(code==29)result=FcmPolicy.control(Report::read,data.readString());
+   else if(code==28)result=FcmLoop.update(data.readString());
+   else if(code==27)result=ApkInstall.handle(data);
    else if(code==16)result=""+Bridge.VERSION;
    else if(code==26)result=DrmGuard.run(data.dataAvail()>0?data.readString():null);
    else if(code==20)result=KeyRunner.configure(data.dataAvail()>0?data.readString():null);
@@ -24,7 +28,7 @@ public final class Worker extends Binder {
    else if(code>=13)result=FcmLoop.command(code,code==13 && data.dataAvail()>0?data.readString():null);
    else if(code==12)result=KeyReader.status();
    else if(code==11)result=FcmStatus.report(Report::read);
-   else if(code==10)result=sample();
+   else if(code==10)result=sample(false);
    else if(code>=3)result=KeyReader.command(code,(code>=7 && code<=9)?data.readStrongBinder():null);
    else result=code==2?Report.capture():launch(false);
   }catch(Exception e){result="Operation failed · "+e.getClass().getSimpleName();}
@@ -59,12 +63,16 @@ public final class Worker extends Binder {
   return true;
  }
 
- private static String sample()throws Exception{
+ private static String sample(boolean connected)throws Exception{
   String battery=Report.read("/system/bin/dumpsys","battery");
-  if(Discharge.plugged(battery))return "Unplug the charger and wait for the battery to start discharging.";
+  if(!connected && Discharge.plugged(battery))return "Unplug the charger and wait for the battery to start discharging.";
+  long elapsed=SystemClock.elapsedRealtime();
   String stats=Report.read("/system/bin/dumpsys","-t","10","batterystats","--charged");
   // "Hyperfix" is the stored key of earlier measurements (shown as Hyperfix).
-  return Discharge.snapshot(battery,stats,"Hyperfix",SystemClock.elapsedRealtime());
+  String base=Discharge.snapshot(battery,stats,"Hyperfix",elapsed,connected);
+  if(!base.startsWith("S|"))return base;
+  String packages=Report.read("/system/bin/pm","list","packages","-U","--user","0");
+  return SessionStats.capture(base,battery,stats,packages,System.currentTimeMillis());
  }
 
  static String launch(boolean camera)throws Exception{

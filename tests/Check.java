@@ -1,6 +1,8 @@
 package app.hyperfix.android;
 class Check {
  public static void main(String[] args) throws Exception {
+ policyChecks();
+ insightsChecks();
  String physical="add device 3: /dev/input/event12\n  name:     \"gpio-keys\"\n  location: \"gpio-keys/input0\"\n    KEY (0001): 0073  02b1 \n";
  String virtual=physical.replace("event12","event8").replace("gpio-keys/input0","xiaomi-ai-remapper/pass-through");
  if(!"/dev/input/event12".equals(HardwareKey.physicalNode(virtual+physical)) ||
@@ -46,6 +48,12 @@ class Check {
  String stats="  Start clock time: start\n  Time on battery: 1h 2s 10ms (90%) realtime\n  Time on battery screen off: 50m (80%) realtime\n";
  String begin=Discharge.snapshot(battery,stats,"Magic Rear",6000000);
  String end=Discharge.snapshot(battery.replace("80","78"),stats.replace("1h","2h").replace("50m","1h 50m"),"Magic Rear",9600000);
+ String charging=battery.replace("false","true").replace("status: 3","status: 2").replace("80","78");
+ String lastStats=stats.replace("1h","2h").replace("50m","1h 50m");
+ String atPlug=Discharge.snapshot(charging,lastStats,"Magic Rear",9600000,true);
+ if(!atPlug.equals(end) || Discharge.snapshot(charging,lastStats,"Magic Rear",9600000).startsWith("S|")
+    || Discharge.snapshot(battery,lastStats,"Magic Rear",9600000,true).startsWith("S|")
+    || !SessionStats.report(begin,SessionStats.capture(atPlug,charging,lastStats,"",9600000)).contains("Screen off"))throw new AssertionError("Power connected");
  if(!Discharge.compare(begin,end).contains("2.00 points/h") ||
     Discharge.compare(begin,end.replace("Magic Rear","Hyperfix"))!=null ||
     Discharge.compare(begin,end.replace("9600000","9800000"))!=null ||
@@ -296,5 +304,102 @@ class Check {
   throw new AssertionError("Allarmi prima/dopo il blocco del controllo dei temi: "+AlarmList.lost(before,after,true)+" "+after.pending.size());
  AlarmList gone=AlarmList.parse(dump.replace("com.example.notes}","com.example.notes2}"));
  if(!AlarmList.lost(before,gone,false).equals(java.util.List.of("com.example.notes.REMINDER (com.example.notes)")))throw new AssertionError("Allarmi di altre app");
+ }
+ static void policyChecks()throws Exception{
+  String pkg="org.example.chat",gms=FcmStatus.GOOGLE;
+  String games="a.game_b.game";
+  if(!FcmPolicy.night(games,true).equals(games+"_"+gms) ||
+     !FcmPolicy.night(games+"_"+gms,true).equals(games+"_"+gms) ||
+     !FcmPolicy.night(games+"_"+gms,false).equals(games))throw new AssertionError("Night entries");
+  String raw="cpu:true;broadcastctrl:true#"+pkg+"/a.ACTION#other.app/ALL;";
+  java.util.List<String> apps=java.util.List.of(pkg,"other.app");
+  String merged=FcmPolicy.rules(raw,apps);
+  if(!merged.startsWith(raw)||!merged.endsWith(pkg+"/a.ACTION,"+FcmPolicy.RECEIVE)||
+     !merged.equals(FcmPolicy.rules(merged,apps))||
+     !raw.equals(FcmPolicy.rules(merged,java.util.List.of()))||
+     !"broadcastctrl:false".equals(FcmPolicy.rules("broadcastctrl:false",apps)))
+    throw new AssertionError("Aurogon preservation");
+  for(String invalid:new String[]{"","Permission denied","broadcastctrl:maybe","broadcastctrl:true#broken","x\ny"}){
+   try{FcmPolicy.rules(invalid,apps);throw new AssertionError("Unsafe value");}
+   catch(IllegalArgumentException expected){}
+  }
+  String[] value={"null"};int[] writes={0};
+  FcmStatus.Query q=cmd->{
+   if(cmd[3].equals("get"))return value[0]+"\n";
+   writes[0]++;value[0]=cmd[3].equals("delete")?"null":cmd[6];return "";
+  };
+  FcmGuard.State st=new FcmGuard.State();st.repairPolicies(q);
+  if(writes[0]!=0)throw new AssertionError("Default must not write");
+  st.night=true;st.repairPolicies(q);st.repairPolicies(q);
+  if(writes[0]!=1||!value[0].equals(gms))throw new AssertionError("Night idempotence");
+  value[0]=games;st.repairPolicies(q);
+  if(writes[0]!=2||!value[0].equals(games+"_"+gms))throw new AssertionError("Repair");
+  int[] reads={0};
+  st.repairPolicies(cmd->{if(!cmd[3].equals("get"))throw new AssertionError("Lost concurrent update");return ++reads[0]==1?games:"another.game";});
+  if(st.policyError.isEmpty())throw new AssertionError("Missing warning");
+  if(!"exempt".equals(FcmPolicy.powerStatus("user,"+pkg+",123",pkg))||
+     !"optimised".equals(FcmPolicy.powerStatus("user,"+pkg+".other,123",pkg))||
+     !"unknown".equals(FcmPolicy.powerStatus("Permission denied",pkg)))throw new AssertionError("Battery");
+  for(String req:new String[]{"autoOn:android","powerOn:org.bad;cmd","write:"+pkg,"powerOff:"+gms})
+   FcmPolicy.control(cmd->{throw new AssertionError("Unexpected command");},req);
+  String observed=FcmPolicy.control(cmd->{
+    if(cmd[0].endsWith("pidof"))return "999";
+    if(cmd[1].equals("package"))return "package:"+pkg;
+    throw new AssertionError("Observer must not change apps");
+  },"autoOn:"+pkg);
+  if(!observed.contains("Another"))throw new AssertionError("Observer");
+  java.util.Map<String,String> ops=new java.util.HashMap<>();
+  boolean[] refuse={true},exempt={false};
+  FcmStatus.Query device=cmd->{
+   if(cmd[0].endsWith("pidof"))return "";
+   if(cmd[1].equals("package"))return "package:"+pkg+"\n";
+   if(cmd[1].equals("deviceidle")){
+    if(cmd.length==4)exempt[0]=cmd[3].equals("+"+pkg);
+    return "system,android,1000\n"+(exempt[0]?"user,"+pkg+",10001\n":"");
+   }
+   if(!cmd[1].equals("appops")||!cmd[5].equals(pkg))throw new AssertionError("Unexpected target");
+   String code=cmd[6];
+   if(cmd[2].equals("set")&&(!refuse[0]||!code.equals("10053")))ops.put(code,cmd[7]);
+   return "MIUIOP: "+ops.getOrDefault(code,"ignore");
+  };
+  if(!FcmPolicy.control(device,"autoOn:"+pkg).contains("unchanged")||!"ignore".equals(ops.get("10008")))
+   throw new AssertionError("Autostart partial rollback");
+  refuse[0]=false;
+  if(!FcmPolicy.control(device,"autoOn:"+pkg).equals("OK|allow|optimised")||
+     !FcmPolicy.control(device,"powerOn:"+pkg).equals("OK|allow|exempt")||
+     !FcmPolicy.control(device,"autoOff:"+pkg).equals("OK|ignore|exempt")||
+     !FcmPolicy.control(device,"powerOff:"+pkg).equals("OK|ignore|optimised"))
+   throw new AssertionError("App control readback");
+ }
+ static void insightsChecks(){
+  long now=java.time.LocalDateTime.of(2026,1,1,1,0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+  String events="12-30 23:00:00.000 net=1: Received stale.app token\n"+
+   "12-31 23:59:59.000 net=2: Received x.y secret1\n"+
+   "12-31 23:59:59.000 net=2: Received x.y secret2\n"+
+   "01-01 00:01:00.000 net=3: Failed to broadcast to stopped app x.y (id=SECRET)\n"+
+   "01-01 00:02:00.000 net=3: Client Entering doze\n";
+  FcmHistory h=new FcmHistory();h.ingest(events,now);h.ingest(events,now);
+  String encoded=h.encode(now);
+  if(h.latest().size()!=4||encoded.contains("stale")||encoded.toLowerCase().contains("secret")||
+     h.latest().get(1).kind!=FcmHistory.Kind.STOPPED)throw new AssertionError("24h history");
+  FcmHistory restored=new FcmHistory();restored.restore(encoded,now);restored.ingest(events,now);
+  if(!restored.encode(now).equals(encoded)||restored.encode(now+FcmHistory.DAY).contains("event="))throw new AssertionError("History retention");
+  FcmHistory erase=new FcmHistory();erase.clear();
+  String recent=java.time.LocalDateTime.now().minusSeconds(10).format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS"));
+  erase.ingest(recent+" net=1: Received a.b secret",System.currentTimeMillis());
+  if(!erase.latest().isEmpty())throw new AssertionError("History clear");
+  String raw="Discharge: 200 mAh\nScreen on discharge: 120 mAh\nScreen off discharge: 80 mAh\n"+
+    "Device full idling: 12m 10s (10%) 2x\nScreen on: 10m (10%) 4x\nAmount discharged while screen on: 4\n"+
+    "Estimated power use (mAh):\n UID u0a201: 8.00 fg: 3.2 (20m) bg: 1.1 (10m)\n UID u0a204: 100\n"+
+    "Per-app mobile ms per packet:\n UID u0a201: 108\n";
+  String packages="package:a.chat uid:10201\npackage:b.game uid:10204\n";
+  String a=SessionStats.capture("S|test|0|w|82|3600000|1800000","temperature: 245\n  Charge counter: 4200000",raw,packages,now);
+  String b=SessionStats.capture("S|test|3600000|w|77|7200000|4500000","temperature: 256\n  Charge counter: 3955000",
+   raw.replace("200 mAh","450 mAh").replace("120 mAh","220 mAh").replace("8.00","12.50").replace("3.2 (20m)","5.2 (25m)").replace("4x","7x").replace("on: 4","on: 6"),packages,now+3600000);
+  String report=SessionStats.report(a,b);
+  for(String match:new String[]{"Charge counter drop · 245.00 mAh","250.00 mAh","Screen on · 15m","Screen off · 45m","2 pts","400.0 mAh/h","Screen activations · 3","a.chat|4.5|2.0|300000","24.5 → 25.6"})
+   if(!report.contains(match))throw new AssertionError(match+" missing in "+report);
+  if(report.contains("b.game")||SessionStats.report(a,b.replace("|w|","|reset|"))!=null||
+    SessionStats.report(a,b.replace("a.chat","other.pkg")).contains("other.pkg"))throw new AssertionError("Session isolation");
  }
 }

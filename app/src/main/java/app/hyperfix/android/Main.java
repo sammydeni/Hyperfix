@@ -144,7 +144,7 @@ public class Main extends Activity {
    detail.setVisibility(info.isEmpty()?8:0);
   }
  }
- private View lastCard,cardKey,cardFcm,cardUnstop,cardColors,cardUsage;
+ private View lastCard,cardKey,cardFcm,cardColors,cardUsage;
  // Opens a page from the Dashboard on the card of that service: the first card of a page keeps the title in view.
  // A short page gets just enough bottom space for the card to reach the top; the space goes when the page is chosen again.
  void show(int page,View card){
@@ -212,7 +212,8 @@ public class Main extends Activity {
   if(tShizuku==null)return;
   boolean running=false,ready=false;
   try{running=Shizuku.pingBinder();ready=Bridge.ready();}catch(Exception ignored){}
-  if(!running)tShizuku.set(ERR,"Not running","Start it from Shizuku: without Shizuku the AI key and FCM protection stop.");
+  if(checking&&!ready)tShizuku.set(MINT,"Checking…",null);
+  else if(!running)tShizuku.set(ERR,"Not running","Start it from Shizuku: without Shizuku the AI key and FCM protection stop.");
   else if(!ready)tShizuku.set(WARN,"Permission needed","Tap to authorise Hyperfix.");
   else tShizuku.set(OK,"Running and authorised",null);
   boolean keep=Keeper.enabled(this);
@@ -220,10 +221,12 @@ public class Main extends Activity {
   else tKeeper.set(WARN,"Off","Tap to open the Accessibility settings.");
   if(getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()))tPower.set(OK,"No restrictions",null);
   else tPower.set(WARN,"Restricted","HyperOS may delay the checks that restart the key and FCM protection. Tap to allow.");
-  if(switching)tKey.set(MINT,"Updating…",null);
+  if(checking||unavailable)tKey.set(checking?MINT:WARN,checking?"Checking…":"Unavailable",null);
+  else if(switching)tKey.set(MINT,"Updating…",null);
   else if(active)tKey.set(OK,"Listening",keySummary());
   else tKey.set(ready?OFF:ERR,"Stopped",activeStatus.startsWith("Continuous listening is off")?keySummary():activeStatus);
-  if(fcmSwitching)tFcm.set(MINT,"Updating…",null);
+  if(checking||unavailable)tFcm.set(checking?MINT:WARN,checking?"Checking…":"Unavailable",null);
+  else if(fcmSwitching)tFcm.set(MINT,"Updating…",null);
   else if(fcmActive){
    boolean observer=fcmText.contains("observer");
    String since=row(fcmText,"Running since"),checks=row(fcmText,"Checks");
@@ -249,7 +252,7 @@ public class Main extends Activity {
   int warn=0;for(Tile t:new Tile[]{tShizuku,tKeeper,tPower,tKey,tFcm,tWall})if(t.level==ERR||t.level==WARN)warn++;
   boolean pending=switching || fcmSwitching || (!active && Bridge.prefs(this).getBoolean("wantKey",false))
     || (!fcmActive && Bridge.prefs(this).getBoolean("wantFcm",false));
-  String head=warn>0?(warn==1?"1 service needs attention":warn+" services need attention"):
+  String head=checking?"Checking services…":warn>0?(warn==1?"1 service needs attention":warn+" services need attention"):
     pending?"Waiting for services…":active && fcmActive?"Everything is running":"No issues detected";
   mark.setWarning(warn>0);
   if(!head.contentEquals(summary.getText()))summary.setText(head);
@@ -502,28 +505,44 @@ public class Main extends Activity {
  private LinearLayout fcmGuardStatus;
  private Switch fcmGuardToggle;
  private LinearLayout fcmDetails;
+ // Publish a complete snapshot on the main thread. A cold Activity has no service
+ // state yet, and a delayed Shizuku binder is not evidence that the worker stopped.
+ private boolean checking=true,unavailable;
+ private long checkStarted;
+ private int statusGeneration;
  private void pollContinuous(){
   if(!polling.compareAndSet(false,true))return;
   Context a=getApplicationContext();
+  int generation=statusGeneration;
   new Thread(()->{
+   String key=null,push=null;
    try{
-    String s=Bridge.status(a);
-    if(!switching){active=s.startsWith("1|");activeStatus=s.substring(2);}
-    String f=Bridge.peek(a,15,"0|FCM protection is off.");
-    if(!fcmSwitching){fcmActive=f.startsWith("1|");fcmText=f.substring(2);}
-    // After a reboot or a Shizuku restart the daemon is gone: resume what the user left on, once per visit.
-    if(!resumeTried && Bridge.ready()){
-     resumeTried=true;
-     Resume.run(a,"app opened");
-     s=Bridge.status(a);
-     if(!switching){active=s.startsWith("1|");activeStatus=s.substring(2);}
-     f=Bridge.peek(a,15,"0|FCM protection is off.");
-     if(!fcmSwitching){fcmActive=f.startsWith("1|");fcmText=f.substring(2);}
+    if(Bridge.ready()){
+     if(!resumeTried){
+      resumeTried=true;
+      Resume.run(a,"app opened");
+     }
+     key=Bridge.peek(a,12,"0|Continuous listening is off.",null);
+     push=Bridge.peek(a,15,"0|FCM protection is off.",null);
     }
-   }catch(Exception e){if(!switching){active=false;activeStatus="Cannot read the listener state. Check Shizuku.";}}
-   finally{polling.set(false);}
-   h.post(()->{if(!isDestroyed())syncControls();});
+   }catch(Exception ignored){}
+   final String k=key,f=push;
+   h.post(()->{
+    polling.set(false);
+    if(isDestroyed()||generation!=statusGeneration)return;
+    if(validStatus(k)&&validStatus(f)){
+     checking=false;unavailable=false;
+     if(!switching){active=k.startsWith("1|");activeStatus=k.substring(2);}
+     if(!fcmSwitching){fcmActive=f.startsWith("1|");fcmText=f.substring(2);}
+    }else if(!checking||SystemClock.elapsedRealtime()-checkStarted>=3000){
+     checking=false;unavailable=true;
+    }
+    syncControls();refreshTiles();
+   });
   },"Hyperfix-status").start();
+ }
+ private static boolean validStatus(String value){
+  return value!=null&&(value.startsWith("0|")||value.startsWith("1|"));
  }
  private Switch keepHome,keepLock,blockDrm;
  private TextView drmEffects;
@@ -613,6 +632,15 @@ public class Main extends Activity {
  }
  private void syncControls(){
   syncWalls();
+  if(checking||unavailable){
+   SharedPreferences prefs=Bridge.prefs(this);
+   continuous.setChecked(prefs.getBoolean("wantKey",false));
+   fcmGuardToggle.setChecked(prefs.getBoolean("wantFcm",false));
+   continuous.setEnabled(false);fcmGuardToggle.setEnabled(false);
+   String note=checking?"Checking service status…":"Cannot read services. Check Shizuku.";
+   fill(continuousStatus,note,true);fill(fcmGuardStatus,note,true);fill(fcmDetails,note,false);
+   return;
+  }
   if(fcmGuardToggle!=null){
    if(!fcmSwitching && fcmGuardToggle.isChecked()!=fcmActive)fcmGuardToggle.setChecked(fcmActive);
    String f=fcmSummary(fcmText);
@@ -633,6 +661,7 @@ public class Main extends Activity {
    catch(Exception e){toast("Start failed. Check Shizuku.");return;}
   }
   Bridge.prefs(this).edit().putBoolean("wantKey",!stop).apply();Watch.sync(this);
+  statusGeneration++;
   switching=true;
   activeStatus=stop?"Stopping…":"Starting…";
   syncControls();
@@ -654,6 +683,7 @@ public class Main extends Activity {
   boolean stop=fcmActive;
   try{if(!Bridge.ready()){toast("Authorise Shizuku first.");return;}}catch(Exception e){return;}
   Bridge.prefs(this).edit().putBoolean("wantFcm",!stop).apply();Watch.sync(this);
+  statusGeneration++;
   fcmSwitching=true;
   fcmText=stop?"Stopping…":"Starting…";
   syncControls();
@@ -661,20 +691,31 @@ public class Main extends Activity {
   new Thread(()->{
    String r;
    // A start by hand continues the saved history; a stop by hand clears it.
-   try{r=stop?Bridge.execute(a,14):Bridge.execute(a,13,Bridge.prefs(a).getString("fcmState",null));}catch(Exception e){r="0|Cannot connect to Shizuku.";}
-   if(stop && r.startsWith("0|"))Bridge.prefs(a).edit().remove("fcmState").apply();
+   try{r=stop?Bridge.execute(a,14):Bridge.execute(a,13,Bridge.savedFcm(a));}catch(Exception e){r="0|Cannot connect to Shizuku.";}
+   if(stop && r.startsWith("0|"))Bridge.prefs(a).edit().remove("fcmState").putLong("fcmStoppedAt",System.currentTimeMillis()).apply();
    if(!stop && r.startsWith("1|"))try{r=Bridge.sendUnstop(a);}catch(Exception ignored){}
    final String m=r.length()>1 && r.charAt(1)=='|'?r:"0|"+r;
    h.post(()->{fcmSwitching=false;fcmActive=m.startsWith("1|");fcmText=m.substring(2);if(!isDestroyed())syncControls();});
    Alert.later(a,1500);
   },"Hyperfix-fcm-toggle").start();
  }
+ private SharedPreferences.OnSharedPreferenceChangeListener cycleListener;
+ @Override protected void onDestroy(){
+  if(cycleListener!=null)Bridge.prefs(this).unregisterOnSharedPreferenceChangeListener(cycleListener);
+  super.onDestroy();
+ }
+ private void cycleOption(SharedPreferences prefs,String key,String title){
+  Switch sw=option(title,null,()->prefs.edit().putBoolean(key,!prefs.getBoolean(key,true)).apply());
+  sw.setChecked(prefs.getBoolean(key,true));
+ }
  private void dischargePanel(int white,int soft){
   SharedPreferences prefs=Bridge.prefs(this);
-  label("Battery drain over a period without charging. A few hours give useful results.",14,soft);
+  cycleOption(prefs,ChargeCycle.AUTO,"Start when unplugged");
+  cycleOption(prefs,ChargeCycle.END,"Finish when plugged in");
+  label("Automatic readings need Shizuku and Accessibility. Reports are saved in Measurement history.",14,soft);
   LinearLayout info=sheet();
   TextView notice=label("",14,soft);notice.setVisibility(View.GONE);
-  String startKey="dischargeStart";
+  String startKey=ChargeCycle.START;
   Runnable render=()->{
    String start=prefs.getString(startKey,"");
    StringBuilder t=new StringBuilder();
@@ -684,6 +725,8 @@ public class Main extends Activity {
     t.append("Measurement · ").append(since).append('\n');
    }
    // "Hyperfix" is the key of the last finished measurement (Magic Rear results are no longer shown).
+   String note=prefs.getString(ChargeCycle.NOTE,"");
+   if(!note.isEmpty())t.append(note).append('\n');
    String r=prefs.getString("Hyperfix",null);
    if(r!=null)t.append("LAST MEASUREMENT\n").append(dischargeRows(r));
    fill(info,t.length()==0?"No measurement yet.":t.toString(),false);
@@ -691,15 +734,26 @@ public class Main extends Activity {
   render.run();
   Button[] sc=buttons(prefs.contains(startKey)?"Finish":"Start measurement","Cancel");
   Button sample=sc[0],clear=sc[1];
+  Button reports=button("Measurement history",()->Insights.sessions(this));
+  reports.setVisibility(Insights.available(prefs)?0:8);
   clear.setVisibility(prefs.contains(startKey)?0:8);
+  cycleListener=(p,key)->{
+   if(!startKey.equals(key)&&!ChargeCycle.NOTE.equals(key))return;
+   render.run();
+   sample.setText(p.contains(startKey)?"Finish":"Start measurement");
+   clear.setVisibility(p.contains(startKey)?0:8);
+   reports.setVisibility(Insights.available(p)?0:8);
+  };
+  prefs.registerOnSharedPreferenceChangeListener(cycleListener);
   clear.setOnClickListener(v->{
-   prefs.edit().remove(startKey).apply();
+   prefs.edit().remove(startKey).remove(ChargeCycle.NOTE).apply();
    render.run();
    say(notice,"");
    sample.setText("Start measurement");
    clear.setVisibility(8);
   });
   sample.setOnClickListener(v->{
+   String initial=prefs.getString(startKey,"");
    say(notice,"Reading the battery…");
    sample.setEnabled(false);
    clear.setEnabled(false);
@@ -715,11 +769,12 @@ public class Main extends Activity {
      if(!value.startsWith("S|")){say(notice,value);return;}
      say(notice,"");
      String start=prefs.getString(startKey,"");
-     if(start.isEmpty())prefs.edit().putString(startKey,value).apply();
+     if(!initial.equals(start))return;
+     if(start.isEmpty())prefs.edit().putString(startKey,value).remove(ChargeCycle.NOTE).apply();
      else{
-      String result=Discharge.compare(start,value);
-      if(result==null){say(notice,"Invalid interval. Check charging and the key handler, then cancel the measurement.");return;}
-      prefs.edit().remove(startKey).putString(value.split("[|]")[1],result).apply();
+      String report=ChargeCycle.finish(prefs,start,value);
+      if(report==null){say(notice,"Invalid interval. Check charging or restart the measurement.");return;}
+      Insights.showSession(this,report);
      }
      render.run();
      sample.setText(prefs.contains(startKey)?"Finish":"Start measurement");
@@ -749,8 +804,13 @@ public class Main extends Activity {
   if(!rt.contentEquals(resumed.getText()))resumed.setText(rt);
   h.postDelayed(this,900);
  }};
- protected void onResume(){super.onResume();resumeTried=false;update.run();}
+ protected void onResume(){
+  super.onResume();resumeTried=false;
+  checkStarted=SystemClock.elapsedRealtime();
+  update.run();
+ }
  protected void onPause(){
+  statusGeneration++;
   h.removeCallbacks(update);
   Context a=getApplicationContext();
   new Thread(()->Bridge.keepFcm(a),"Hyperfix-keep").start();
@@ -833,6 +893,7 @@ public class Main extends Activity {
   label("Keeps Play Services out of HyperOS freezes and reconnects GMS when the connection drops.",14,SOFT);
   fcmGuardToggle=master("FCM protection",this::toggleFcmGuard);
   fcmGuardStatus=sheet();
+  button("History · Last 24 hours",()->Insights.openHistory(this));
   section("FCM details",false);
   fcmDetails=sheet();
   Button inspect=button("Full check now");
@@ -850,11 +911,9 @@ public class Main extends Activity {
   });
 
 
-  section("Wake closed apps",true);cardUnstop=lastCard;
-  label("Apps swiped away from Recents get no notifications until reopened. FCM protection wakes the chosen ones at once.",14,SOFT);
-  unstopList=label("",15,WHITE);
-  showUnstop();
-  button("Choose apps",this::chooseUnstop);
+  section("App protection",true);
+  label("FCM protection monitors your selections. System changes stay in place until you undo them.",14,SOFT);
+  new PushPanel(this);
 
   page("Appearance",null);
   section("System colours",true);cardColors=lastCard;
@@ -1085,47 +1144,6 @@ public class Main extends Activity {
   if(info!=null)label(info,13,SOFT).setPadding(dp(4),0,dp(56),dp(8));
   sw.setOnCheckedChangeListener((x,on)->{if(!keySync)changed.accept(on);});
   return sw;
- }
-
- private TextView unstopList;
- private void showUnstop(){
-  java.util.List<String> chosen=FcmGuard.packages(Bridge.prefs(this).getString("unstop",""));
-  if(chosen.isEmpty()){unstopList.setText("No apps chosen.");return;}
-  android.content.pm.PackageManager pm=getPackageManager();
-  StringBuilder o=new StringBuilder();
-  for(String p:chosen){
-   String name=p;
-   try{name=pm.getApplicationLabel(pm.getApplicationInfo(p,0)).toString();}catch(Exception ignored){}
-   o.append(o.length()==0?"":"\n").append("• ").append(name);
-  }
-  unstopList.setText(o);
- }
- // Launchable apps installed by the user, sorted by name; the current choice is preselected.
- private void chooseUnstop(){
-  android.content.pm.PackageManager pm=getPackageManager();
-  java.util.List<String[]> apps=new java.util.ArrayList<>();
-  java.util.Set<String> seen=new java.util.HashSet<>();
-  for(android.content.pm.ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
-   android.content.pm.ApplicationInfo ai=r.activityInfo.applicationInfo;
-   if((ai.flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0 || ai.packageName.equals(getPackageName()) || !seen.add(ai.packageName))continue;
-   apps.add(new String[]{r.loadLabel(pm).toString(),ai.packageName});
-  }
-  apps.sort((x,y)->x[0].compareToIgnoreCase(y[0]));
-  java.util.List<String> chosen=new java.util.ArrayList<>(FcmGuard.packages(Bridge.prefs(this).getString("unstop","")));
-  String[] names=new String[apps.size()];boolean[] on=new boolean[apps.size()];
-  for(int i=0;i<names.length;i++){names[i]=apps.get(i)[0];on[i]=chosen.contains(apps.get(i)[1]);}
-  new AlertDialog.Builder(this).setTitle("Wake after closing")
-   .setMultiChoiceItems(names,on,(d,i,checked)->on[i]=checked)
-   .setNegativeButton("Cancel",null)
-   .setPositiveButton("Save",(d,w)->{
-    java.util.List<String> keep=new java.util.ArrayList<>();
-    for(String p:chosen)if(!seen.contains(p))keep.add(p);
-    for(int i=0;i<on.length;i++)if(on[i])keep.add(apps.get(i)[1]);
-    Bridge.prefs(this).edit().putString("unstop",String.join(",",keep)).apply();
-    showUnstop();
-    Context a=getApplicationContext();
-    new Thread(()->{try{if(Bridge.peek(a,15,"0|").startsWith("1|"))Bridge.sendUnstop(a);}catch(Exception ignored){}},"Hyperfix-unstop").start();
-   }).show();
  }
 
  @Override protected void onActivityResult(int code,int result,Intent data){

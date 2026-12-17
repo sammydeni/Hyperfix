@@ -23,7 +23,7 @@ final class Bridge {
  };
  // Daemon: the worker keeps listening when HyperOS force-stops the app (swipe from Recents).
  // Bump VERSION whenever worker code changes, so Shizuku replaces a running old worker.
- static final int VERSION=38;
+ static final int VERSION=43;
  static Shizuku.UserServiceArgs args(Context c){
   return new Shizuku.UserServiceArgs(new ComponentName(c.getPackageName(),Worker.class.getName()))
     .daemon(true).processNameSuffix("hyperfix").version(VERSION);
@@ -32,18 +32,22 @@ final class Bridge {
  static String status(Context c) throws Exception {return peek(c,12,"0|Continuous listening is off.");}
  // Query a running worker (op 12 key, 15 FCM) without starting one.
  static synchronized String peek(Context c,int op,String idle) throws Exception {
-  if(!ready())return idle;
+  return peek(c,op,idle,idle);
+ }
+ // The dashboard must distinguish a missing worker from a pending or failed connection.
+ static synchronized String peek(Context c,int op,String idle,String unknown) throws Exception {
+  if(!ready())return unknown;
   IBinder b=remote;
   if(b==null || !b.pingBinder()){
    latch=new CountDownLatch(1);
    if(Shizuku.peekUserService(args(c),connection)<0)return idle;
-   if(!latch.await(2,TimeUnit.SECONDS))return idle;
+   if(!latch.await(2,TimeUnit.SECONDS))return unknown;
    // peekUserService attaches to a worker of any version: retire one left by an older build.
    if(!current(remote)){
     keepFcm(c,remote);
     Shizuku.unbindUserService(args(c),connection,true);
     remote=null;
-    return idle;
+    return unknown;
    }
   }
   return execute(c,op);
@@ -60,6 +64,12 @@ final class Bridge {
  }
  // FCM protection counters, kept in the app's private preferences so they survive worker
  // restarts (op 17 reads them, op 13 takes them back). Called before retiring a worker and periodically.
+ static String savedFcm(Context c){
+  SharedPreferences p=prefs(c);
+  String state=p.getString("fcmState",null);
+  long stopped=p.getLong("fcmStoppedAt",0);
+  return state!=null||stopped==0?state:"history="+stopped+" false\n";
+ }
  static void keepFcm(Context c,IBinder b){
   if(b==null)return;
   Parcel d=Parcel.obtain(),r=Parcel.obtain();
@@ -75,7 +85,8 @@ final class Bridge {
   try{if(peek(c,15,"0|").startsWith("1|"))keepFcm(c,remote);}catch(Exception ignored){}
  }
  // Apps to bring back from the stopped state, chosen by the user in the Notifiche page.
- static String sendUnstop(Context c) throws Exception {return execute(c,18,prefs(c).getString("unstop",""));}
+ static String sendUnstop(Context c) throws Exception {android.content.SharedPreferences p=prefs(c);
+  return execute(c,18,p.getString("nightMode","off")+"|"+p.getString("auro","")+"|"+p.getString("unstop",""));}
  // AI key actions chosen in the Tasto AI page (op 20, validated again by the worker).
  static String sendKeyConfig(Context c) throws Exception {return execute(c,20,prefs(c).getString("keyConfig",KeyActions.DEFAULT));}
  static String execute(Context c,int operation) throws Exception {return execute(c,operation,null);}

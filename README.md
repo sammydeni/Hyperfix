@@ -19,15 +19,19 @@ Press the AI button once to search what’s on your screen. Press it twice to op
 
 **AI key** · Assign separate actions to single and double presses. Start Circle to Search, toggle the flashlight, control music or launch an app. HyperOS keeps the long press.
 
-**Alerts** · Check the Firebase Cloud Messaging (FCM) connection and reconnect Google Play services when needed. You can also choose which apps to reactivate after closing them. Delivery still depends on the network, Google and the receiving app.
+**Alerts** · Review up to 24 hours of local events by app, network state and failed attempts. Check the Firebase Cloud Messaging (FCM) connection and reconnect Google Play services when needed. Manage Auto unstop, Aurogon, Autostart and battery exemptions per app. Optional nighttime protection keeps deep Doze enabled and requires a working network. Delivery still depends on the network, Google and the receiving app.
 
 **APK installer** · Review the package, version and signing certificate in English before installing an APK or a set of splits. Android or HyperOS may still show system prompts. Only install software you trust.
 
 **Style** · Pick a system colour palette and set home and lock screen wallpapers separately. Optional theme protection can help keep an applied MTZ theme from resetting. [Read the alarm warning first](#permissions-and-limits).
 
-**Battery** · Measure idle drain over time and compare local usage estimates as you change your settings.
+**Battery** · Automatically start on unplug and save on reconnect, or use manual controls. Compare screen-on and screen-off drain, deep Doze and per-app estimates across the last seven measurements.
 
 <br clear="all">
+
+## Roadmap
+
+- [ ] Show live battery statistics during a measurement, including screen-on and screen-off time, drain rate and available per-app estimates.
 
 ## Screenshots
 

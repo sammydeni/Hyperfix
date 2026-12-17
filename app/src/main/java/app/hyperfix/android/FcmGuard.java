@@ -18,11 +18,23 @@ final class FcmGuard {
 
  // Counters shown in the app. Times are wall clock HH:mm.
  static final class State {
+  final FcmHistory history=new FcmHistory();
   String mode="";
   long started,checks,socketMissing,reconnects,repairs,missingSeen,refused,greezerRuns,noNetwork,unstopped;
   String lastMissingSocket="—",lastMilletEvent="—",lastError="—",lastNoNetwork="—",lastUnstop="—";
   // Apps the user chose to bring back from the stopped state (set by the app, not saved here).
   volatile List<String> unstop=Collections.emptyList();
+  volatile boolean night;
+  volatile List<String> auro=Collections.emptyList();
+  volatile String policyError="";
+  void repairPolicies(FcmStatus.Query q){
+   String error="";
+   if(night)try{FcmPolicy.change(q,FcmPolicy.GAME,true,Collections.emptyList());}
+    catch(Exception e){error="Night protection";}
+   if(!auro.isEmpty())try{FcmPolicy.change(q,FcmPolicy.AURO,false,auro);}
+    catch(Exception e){error+=error.isEmpty()?"Aurogon":" and Aurogon";}
+   policyError=error;
+  }
   int missingInRow;
   long lastGreezer=Long.MIN_VALUE/2;
   // GMS keeps about an hour of events: copy the counts before they roll over.
@@ -33,9 +45,10 @@ final class FcmGuard {
   final Set<Integer> failedSeen=new HashSet<>();
  }
 
- // Adds GcmService events newer than the last one seen. Never keeps ids or package names.
+ // Counters retain their original baseline. The rolling timeline can backfill the visible buffer.
  static void collect(String raw,State s){
   if(!raw.contains("SERVICE "+FcmStatus.GOOGLE+"/.gcm.GcmService"))return;
+  s.history.ingest(raw,System.currentTimeMillis());
   java.util.regex.Matcher m=java.util.regex.Pattern.compile("[,\\s]connects=([0-9]+)").matcher(raw);
   // GMS restarts its counter after a reboot: add the increase, or the whole value after a reset.
   if(m.find()){long c=Long.parseLong(m.group(1));if(s.connectsLast>=0)s.connectsNew+=c>=s.connectsLast?c-s.connectsLast:c;s.connectsLast=c;}
@@ -107,7 +120,7 @@ final class FcmGuard {
      q.read("/system/bin/settings","put","system",MILLET,next);
      String after=q.read("/system/bin/settings","get","system",MILLET);
      boolean ok=FcmStatus.millet(after).equals("present") && kept(raw,after);
-     if(ok)s.repairs++;
+     if(ok){s.repairs++;s.history.add(FcmHistory.Kind.REPAIR,"");}
      s.lastMilletEvent+=ok?" · restored":" · check failed";
      acted=true;
     }else s.lastMilletEvent+=" · value changed, retry later";
@@ -119,15 +132,16 @@ final class FcmGuard {
    String socket=FcmStatus.socket(q.read("/system/bin/cat","/proc/net/tcp","/proc/net/tcp6"),Integer.parseInt(m.group(1)));
    if(socket.equals(FcmStatus.NO_SOCKET) && !network(q)){
     // No default network (Nighttime mode, Wi-Fi off): nothing to repair, a reconnect would be useless.
-    s.noNetwork++;s.lastNoNetwork=clock;s.missingInRow=0;
+    s.history.add(FcmHistory.Kind.OFFLINE,"");s.noNetwork++;s.lastNoNetwork=clock;s.missingInRow=0;
    }else if(socket.equals(FcmStatus.NO_SOCKET)){
-    s.socketMissing++;s.missingInRow++;s.lastMissingSocket=clock;
+    s.history.add(FcmHistory.Kind.LOST,"");s.socketMissing++;s.missingInRow++;s.lastMissingSocket=clock;
     // Two consecutive misses (about a minute) before nudging GMS, and only as the single writer.
-    if(writer && s.missingInRow==2){
+    // An extended outage during sleep can outlast the first request. No wake lock or radio change.
+    if(writer && (s.missingInRow==2 || (s.night && (s.missingInRow==12 || s.missingInRow==32)))){
      q.read("/system/bin/am","broadcast","--user","0","-a","com.google.android.intent.action.GCM_RECONNECT","-p",FcmStatus.GOOGLE);
-     s.reconnects++;acted=true;
+     s.history.add(FcmHistory.Kind.RETRY,"");s.reconnects++;acted=true;
     }
-   }else s.missingInRow=0;
+   }else {s.missingInRow=0;if(socket.contains("established,"))s.history.add(FcmHistory.Kind.CONNECTED,"");}
   }
   if(nowMs-s.lastLog>=LOG_MS){
    collect(q.read("/system/bin/dumpsys","-t","10","activity","service",FcmStatus.GOOGLE+"/.gcm.GcmService"),s);
@@ -141,7 +155,7 @@ final class FcmGuard {
     String pkg=st.group(1);
     if(!s.unstop.contains(pkg))continue;
     q.read("/system/bin/cmd","package","unstop","--user","0",pkg);
-    s.unstopped++;s.lastUnstop=clock;acted=true;
+    s.history.add(FcmHistory.Kind.WAKE,pkg);s.unstopped++;s.lastUnstop=clock;acted=true;
    }
   }
   if(writer && nowMs-s.lastGreezer>=GREEZER_MS){
@@ -163,7 +177,7 @@ final class FcmGuard {
  }
 
  // Counters survive worker restarts (updates, reboots): the app keeps this text in its private
- // preferences and hands it back on start. Only counters and HH:mm times, no ids or packages.
+ // preferences and hands it back on start. Includes the bounded local event history, without message IDs.
  static final String[] LONGS={"started","checks","socketMissing","reconnects","repairs","missingSeen","refused","greezerRuns","noNetwork",
    "received","delivered","failed","dozeReceived","dozeWindows","disconnected","connectsNew","connectsLast","unstopped"};
  static String save(State s){
@@ -173,7 +187,7 @@ final class FcmGuard {
   o.append("lastMissingSocket=").append(s.lastMissingSocket).append("\nlastMilletEvent=").append(s.lastMilletEvent)
    .append("\nlastError=").append(s.lastError).append("\nlastNoNetwork=").append(s.lastNoNetwork)
    .append("\nlastUnstop=").append(s.lastUnstop).append("\nlastEvent=").append(s.lastEvent).append("\nlogFrom=").append(s.logFrom).append("\ndoze=").append(s.doze).append('\n');
-  return o.toString();
+  return o.append(s.history.encode(System.currentTimeMillis())).toString();
  }
  private static long[] longs(State s){
   return new long[]{s.started,s.checks,s.socketMissing,s.reconnects,s.repairs,s.missingSeen,s.refused,s.greezerRuns,s.noNetwork,
@@ -194,6 +208,7 @@ final class FcmGuard {
   s.lastMissingSocket=m.getOrDefault("lastMissingSocket","—");s.lastMilletEvent=m.getOrDefault("lastMilletEvent","—");
   s.lastError=m.getOrDefault("lastError","—");s.lastNoNetwork=m.getOrDefault("lastNoNetwork","—");s.lastUnstop=m.getOrDefault("lastUnstop","—");
   s.lastEvent=m.getOrDefault("lastEvent","");s.logFrom=m.getOrDefault("logFrom","");s.doze="true".equals(m.get("doze"));
+  s.history.restore(raw,System.currentTimeMillis());
   return s.started>0?s:null;
  }
 
@@ -215,6 +230,9 @@ final class FcmGuard {
    .append("\nGreezer runs · ").append(s.greezerRuns);
   if(s.connectsLast>=0)o.append("\nNew GMS connections · ").append(s.connectsNew)
     .append("\nDisconnected samples · ").append(s.disconnected);
+  if(s.night||!s.auro.isEmpty())o.append("\nEXTRA PROTECTION\nNighttime · ").append(s.night?"Enabled":"Off")
+   .append("\nAurogon apps · ").append(s.auro.size());
+  if(!s.policyError.isEmpty())o.append("\nRepair pending · ").append(s.policyError);
   if(!s.unstop.isEmpty() || s.unstopped>0){
    o.append("\nWAKE CLOSED APPS\nApps chosen · ").append(s.unstop.size()).append("\nWake-ups · ").append(s.unstopped);
    if(s.unstopped>0)o.append(", last ").append(s.lastUnstop);

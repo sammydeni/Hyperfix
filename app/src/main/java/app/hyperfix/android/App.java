@@ -10,6 +10,7 @@ public final class App extends Application {
  @Override public void onCreate(){
   super.onCreate();
   Bridge.app=this;
+  ChargeCycle.listen(this);
   Watch.sync(this);
   Walls.listen(this);
   getSystemService(android.app.NotificationManager.class).cancel(8); // Retired theme reset alert.
