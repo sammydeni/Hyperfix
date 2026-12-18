@@ -14,6 +14,7 @@ final class FcmGuard {
    "^\\s*([0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}) net=[^:]*: (.*)$");
  static final java.util.regex.Pattern PACKAGE=java.util.regex.Pattern.compile("[a-zA-Z][a-zA-Z0-9_]*([.][a-zA-Z][a-zA-Z0-9_]*)+");
  static final java.util.regex.Pattern STOPPED=java.util.regex.Pattern.compile("(?m)^package:(\\S+)\\s.*\\bstopped=true\\b");
+ static final java.util.regex.Pattern ACTIVE_NETWORK=java.util.regex.Pattern.compile("(?m)^Active default network: [0-9]+\\s*$");
  static final java.util.regex.Pattern NO_NETWORK=java.util.regex.Pattern.compile("(?m)^Active default network: none\\s*$");
 
  // Counters shown in the app. Times are wall clock HH:mm.
@@ -36,6 +37,8 @@ final class FcmGuard {
    policyError=error;
   }
   int missingInRow;
+  // Offline seen while the socket was missing: the first confirmed-online sample asks for one reconnect.
+  boolean offlineSeen,immediateSent;
   long lastGreezer=Long.MIN_VALUE/2;
   // GMS keeps about an hour of events: copy the counts before they roll over.
   long lastLog=Long.MIN_VALUE/2,received,delivered,failed,dozeReceived,dozeWindows,disconnected,connectsNew,connectsLast=-1;
@@ -96,10 +99,8 @@ final class FcmGuard {
   return q.read("/system/bin/pidof",FIX_GUARD).trim().matches("[0-9]+( +[0-9]+)*");
  }
 
- // False only when ConnectivityService reports no default network; unknown output counts as connected.
- static boolean network(FcmStatus.Query q)throws Exception{
-  return !NO_NETWORK.matcher(q.read("/system/bin/dumpsys","-t","5","connectivity","--short")).find();
- }
+ // True only when ConnectivityService names an active default network; unknown output is not a confirmation.
+ static boolean networkConfirmed(String out){return ACTIVE_NETWORK.matcher(out).find();}
 
  // One pass. Returns true when a write or broadcast was attempted.
  static boolean step(FcmStatus.Query q,State s,long nowMs,String clock)throws Exception{
@@ -130,18 +131,29 @@ final class FcmGuard {
   java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?m)^package:"+java.util.regex.Pattern.quote(FcmStatus.GOOGLE)+"\\s+uid:([0-9]+)\\r?$").matcher(pm);
   if(m.find()){
    String socket=FcmStatus.socket(q.read("/system/bin/cat","/proc/net/tcp","/proc/net/tcp6"),Integer.parseInt(m.group(1)));
-   if(socket.equals(FcmStatus.NO_SOCKET) && !network(q)){
+   String net=socket.equals(FcmStatus.NO_SOCKET)?q.read("/system/bin/dumpsys","-t","5","connectivity","--short"):"";
+   if(socket.equals(FcmStatus.NO_SOCKET) && NO_NETWORK.matcher(net).find()){
     // No default network (Nighttime mode, Wi-Fi off): nothing to repair, a reconnect would be useless.
     s.history.add(FcmHistory.Kind.OFFLINE,"");s.noNetwork++;s.lastNoNetwork=clock;s.missingInRow=0;
-   }else if(socket.equals(FcmStatus.NO_SOCKET)){
+    s.offlineSeen=true;s.immediateSent=false;
+   }else if(socket.equals(FcmStatus.NO_SOCKET) && networkConfirmed(net)){
+    boolean returned=s.offlineSeen;
+    if(returned)s.history.add(FcmHistory.Kind.ONLINE,"");
+    s.offlineSeen=false;
     s.history.add(FcmHistory.Kind.LOST,"");s.socketMissing++;s.missingInRow++;s.lastMissingSocket=clock;
-    // Two consecutive misses (about a minute) before nudging GMS, and only as the single writer.
-    // An extended outage during sleep can outlast the first request. No wake lock or radio change.
-    if(writer && (s.missingInRow==2 || (s.night && (s.missingInRow==12 || s.missingInRow==32)))){
+    // A verified return replaces the usual second-sample retry. No wake lock or radio change.
+    boolean retry=s.missingInRow==2 && !s.immediateSent;
+    boolean prolonged=s.night && (s.missingInRow==12 || s.missingInRow==32);
+    if(writer && (returned || retry || prolonged)){
      q.read("/system/bin/am","broadcast","--user","0","-a","com.google.android.intent.action.GCM_RECONNECT","-p",FcmStatus.GOOGLE);
+     if(returned)s.immediateSent=true;
      s.history.add(FcmHistory.Kind.RETRY,"");s.reconnects++;acted=true;
     }
-   }else {s.missingInRow=0;if(socket.contains("established,"))s.history.add(FcmHistory.Kind.CONNECTED,"");}
+   }else if(socket.contains("established,")){
+    s.missingInRow=0;s.offlineSeen=false;s.immediateSent=false;
+    s.history.add(FcmHistory.Kind.CONNECTED,"");
+   }
+   // Unknown network/socket output is not evidence of recovery. Wait for a valid sample.
   }
   if(nowMs-s.lastLog>=LOG_MS){
    collect(q.read("/system/bin/dumpsys","-t","10","activity","service",FcmStatus.GOOGLE+"/.gcm.GcmService"),s);

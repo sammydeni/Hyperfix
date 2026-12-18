@@ -127,6 +127,7 @@ public final class Installer extends Activity {
    text(panel,job.error,15,Main.SOFT);
    button("Choose another file",true,this::pick);
   }else if(job.success){
+   setResult(RESULT_OK);
    text(panel,"Installation complete",20,Main.OK);
    text(panel,job.label,16,Main.WHITE);
    Intent launch=getPackageManager().getLaunchIntentForPackage(job.info.packageName);

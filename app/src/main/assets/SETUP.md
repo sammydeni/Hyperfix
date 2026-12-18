@@ -55,6 +55,8 @@ Open Home → APK installer → Choose files. Select one APK, a base APK with it
 
 To open APKs directly, select Hyperfix Installer and Always when Android offers the choice. Some file managers use their own installer.
 
+In Morphe Manager, reopen the installer list after updating Hyperfix. Select Hyperfix Installer as the external installer. The default system option may still open HyperOS. Hyperfix declares REQUEST_INSTALL_PACKAGES for discovery. Review each APK before confirming installation through Shizuku.
+
 ## 7. Colours, themes and wallpapers
 
 Open Style → System colours to choose a palette or restore the previous colour. In Wallpapers, choose separate home and lock images. Keep saves a local copy and restores it if it changes.
@@ -63,7 +65,9 @@ Theme protection is optional and can cancel unrelated system alarms. Leave it of
 
 ## 8. Battery and privacy
 
-Open Battery → Read usage for local Android estimates. Copy summary excludes the app list. Battery → Discharge starts a measurement when you unplug and saves it in Measurement history when you reconnect power. Both switches are on by default. Keep Shizuku and Hyperfix Accessibility running. Avoid rebooting during a measurement. If automatic finish is off, tap Finish before charging.
+During a measurement, Battery → Current session refreshes every 30 seconds while the page is open. Use Refresh for an immediate reading. Choose Overview, Display, Standby or Apps to explore the current interval. Reading statistics keeps the original start and does not save a report.
+
+Open Battery → Android usage → Read usage for local Android estimates. Copy summary excludes the app list. Battery → Discharge starts a measurement when you unplug and saves it in Measurement history when you reconnect power. Both switches are on by default. Keep Shizuku and Hyperfix Accessibility running. Avoid rebooting during a measurement. If automatic finish is off, tap Finish before charging.
 
 Finish opens a report for the measured interval. Tap an app for foreground, background and foreground service estimates. The display bar splits time, not energy. Use Measurement history to reopen the last seven reports. A previous summary can be reopened without per-app data. Android rounds energy readings, and brief tests can show no level change. Compare longer, similar sessions.
 

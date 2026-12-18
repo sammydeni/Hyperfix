@@ -106,6 +106,37 @@ final class FcmHistory {
   }
   prune(now);
  }
+ // Most recent observed overnight outage, in local time. Counts are log events, not unique messages.
+ synchronized String morning(){
+  ZoneId zone=ZoneId.systemDefault();
+  DateTimeFormatter time=DateTimeFormatter.ofPattern("HH:mm",Locale.UK).withZone(zone);
+  long offline=-1,online=-1,connected=-1;
+  int sent=0,errors=0;
+  for(Entry e:entries){
+   if(e.kind==Kind.OFFLINE){
+    int hour=Instant.ofEpochMilli(e.at).atZone(zone).getHour();
+    if(offline>=0 && online<0)continue;
+    if(hour>=23 || hour<7){
+     offline=e.at;online=connected=-1;sent=errors=0;
+    }else if(offline>=0)break;
+    continue;
+   }
+   if(offline<0)continue;
+   if(online<0 && (e.kind==Kind.ONLINE || e.kind==Kind.CONNECTED))online=e.at;
+   if(online<0)continue;
+   if(e.kind==Kind.CONNECTED && connected<0)connected=e.at;
+   if(e.at-online>=15*60000L)continue;
+   if(e.kind==Kind.SENT)sent++;
+   if(e.kind==Kind.FAILED || e.kind==Kind.STOPPED)errors++;
+  }
+  if(offline<0)return "No overnight outage recorded (23:00–07:00).";
+  String start="Offline at "+time.format(Instant.ofEpochMilli(offline));
+  if(online<0)return start+" · No return recorded";
+  return start+" · Online at "+time.format(Instant.ofEpochMilli(online))
+   +"\nFCM socket · "+(connected<0?"Not observed":time.format(Instant.ofEpochMilli(connected)))
+   +"\nFirst 15 min · Handoffs "+sent+" · Failures "+errors
+   +"\nPartial logs possible. Retries count separately.";
+ }
  synchronized List<Entry> latest(){List<Entry> result=new ArrayList<>(entries);Collections.reverse(result);return result;}
  synchronized boolean limited(){return clipped;}
 }

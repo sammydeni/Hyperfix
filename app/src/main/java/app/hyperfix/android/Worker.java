@@ -8,12 +8,13 @@ public final class Worker extends Binder {
  public Worker(android.content.Context context){KeyRunner.context=context;}
  @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags) throws RemoteException {
   if(code==16777115){System.exit(0);return true;}
-  if(code<1 || code>31 || code==22 || code==24 || code==25 || reply==null) return false;
+  if(code<1 || code>32 || code==22 || code==24 || code==25 || reply==null) return false;
   data.enforceInterface("app.hyperfix.android.start");
   if(code==23)return wallpaper(reply,data.dataAvail()>0 && "lock".equals(data.readString()));
   String result;
   try {
-   if(code==31)result=sample(true);
+   if(code==32)result=PowerShortcut.handle(Report::read,data.readString());
+   else if(code==31)result=sample(true);
    else if(code==30)result=FcmLoop.history(data.dataAvail()>0&&"clear".equals(data.readString()));
    else if(code==29)result=FcmPolicy.control(Report::read,data.readString());
    else if(code==28)result=FcmLoop.update(data.readString());

@@ -23,7 +23,7 @@ final class Bridge {
  };
  // Daemon: the worker keeps listening when HyperOS force-stops the app (swipe from Recents).
  // Bump VERSION whenever worker code changes, so Shizuku replaces a running old worker.
- static final int VERSION=43;
+ static final int VERSION=46;
  static Shizuku.UserServiceArgs args(Context c){
   return new Shizuku.UserServiceArgs(new ComponentName(c.getPackageName(),Worker.class.getName()))
     .daemon(true).processNameSuffix("hyperfix").version(VERSION);

@@ -101,6 +101,31 @@ final class SessionStats {
   return "\n"+title+" · "+time(ms)+fmt("  (%.1f%%)",100d*ms/total)+"\n  Drain · "+energy(key,ms)
    +(pts>=0&&ms>=60000?fmt("\n  Level drop · %.0f pts   ·   %.2f pts/h",pts,pts*3600000/ms):"");
  }
+ // Live snapshots are independent of the stored report and never advance the baseline.
+ static final class Live {
+  final long on,off,duration;
+  final int from,to;
+  final String total,rate,temperature,started,display,standby,overview;
+  final String[] apps;
+  Live(SessionStats data,String start,String finish,String report){
+   String[] sections=report.split("\n@",2);
+   apps=sections[1].split("\n");
+   String[] times=apps[0].split(",");
+   on=Long.parseLong(times[0]);off=Long.parseLong(times[1]);duration=on+off;
+   from=Integer.parseInt(start.split("[|]",6)[4]);to=Integer.parseInt(finish.split("[|]",6)[4]);
+   total=mah(data.diff("m0"));
+   rate=duration<60000||from==to?"—":fmt("%.2f pts/h",(from-to)*3600000d/duration);
+   temperature=data.b.containsKey("temp")?fmt("%.1f °C",data.b.get("temp")/10):"—";
+   started=data.a.containsKey("when")?stamp(data.a.get("when")):"Earlier build";
+   String[] groups=sections[0].split("\nDISPLAY\n|\nSTANDBY\n");
+   overview=groups[0];display=groups[1];standby=groups[2];
+  }
+ }
+ static Live preview(String start,String finish){
+  if(Discharge.compare(start,finish)==null)return null;
+  SessionStats data=new SessionStats();
+  return new Live(data,start,finish,data.build(start,finish));
+ }
  static String report(String start,String finish){
   if(Discharge.compare(start,finish)==null)return null;
   return new SessionStats().build(start,finish);

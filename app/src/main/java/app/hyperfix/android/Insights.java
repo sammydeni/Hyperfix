@@ -39,7 +39,7 @@ final class Insights {
   c.setPadding(dp(16),dp(10),dp(16),dp(12));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(12);into.addView(c,lp);return c;
  }
- private void bar(LinearLayout into,double ratio,int color,int rest){
+ static void bar(Main ui,LinearLayout into,double ratio,int color,int rest){
   View v=new View(ui){
    protected void onDraw(Canvas canvas){
     Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(rest);
@@ -47,7 +47,7 @@ final class Insights {
     p.setColor(color);canvas.drawRoundRect(0,0,(float)(w*Math.min(1,Math.max(0,ratio))),h,h/2,h/2,p);
    }
   };
-  into.addView(v,new LinearLayout.LayoutParams(-1,dp(9)));
+  into.addView(v,new LinearLayout.LayoutParams(-1,ui.dp(9)));
  }
  static void store(SharedPreferences p,SharedPreferences.Editor ed,String report){
   for(int i=KEEP-1;i>0;i--)ed.putString(LAST+i,p.getString(LAST+(i-1),null));
@@ -77,7 +77,7 @@ final class Insights {
   LinearLayout intro=card(content);
   line(intro,"SCREEN TIME",13,Main.MINT);
   Expressive.weight(line(intro,time(on)+" on",31,Main.WHITE),760);
-  bar(intro,on/(double)(on+off),Main.MINT,Main.OK);
+  bar(ui,intro,on/(double)(on+off),Main.MINT,Main.OK);
   LinearLayout legend=new LinearLayout(ui);intro.addView(legend);
   line(legend,"On  "+time(on)+"     ",15,Main.MINT);
   line(legend,"Off  "+time(off),15,Main.OK);
@@ -89,16 +89,19 @@ final class Insights {
   else addApps(apps,rows,1);
  }
  private void addApps(LinearLayout into,String[] rows,int start){
+  addApps(ui,into,rows,start,10);
+ }
+ static void addApps(Main ui,LinearLayout into,String[] rows,int start,int count){
   double max=Double.parseDouble(rows[1].split("[|]")[1]);
-  int end=Math.min(start+10,rows.length);
+  int end=Math.min(start+count,rows.length);
   for(int i=start;i<end;i++){
    String[] parts=rows[i].split("[|]");double energy=Double.parseDouble(parts[1]);
-   LinearLayout block=column();block.setPadding(0,dp(11),0,dp(11));into.addView(block);
+   LinearLayout block=new LinearLayout(ui);block.setOrientation(1);block.setPadding(0,ui.dp(11),0,ui.dp(11));into.addView(block);
    LinearLayout row=new LinearLayout(ui);row.setGravity(Gravity.CENTER_VERTICAL);
    String name=ui.appName(parts[0]);
    TextView app=ui.tv(name,16,Main.WHITE);app.setMaxLines(2);row.addView(app,new LinearLayout.LayoutParams(0,-2,1));
    row.addView(ui.tv(mah(energy),15,Main.MINT));block.addView(row);
-   row.setPadding(0,0,0,dp(8));bar(block,energy/max,Main.MINT,Main.ACTIVE);
+   row.setPadding(0,0,0,ui.dp(8));bar(ui,block,energy/max,Main.MINT,Main.ACTIVE);
    block.setOnClickListener(v->{
     StringBuilder text=new StringBuilder(parts[0]+"\n\nTotal   "+mah(energy));
     String[] labels={"Foreground","Background","Foreground service"};
@@ -110,7 +113,7 @@ final class Insights {
   }
   if(end<rows.length){
    Button more=ui.makeButton("Show more");into.addView(more);
-   more.setOnClickListener(v->{into.removeView(v);addApps(into,rows,end);});
+   more.setOnClickListener(v->{into.removeView(v);addApps(ui,into,rows,end,10);});
   }
  }
  static void openHistory(Main a){new Insights(a,"FCM · Last 24 hours").load(false);}
@@ -139,6 +142,7 @@ final class Insights {
   List<String> keys=new ArrayList<>(labels.keySet());keys.sort(Comparator.comparing(labels::get,String.CASE_INSENSITIVE_ORDER));
   List<String> choices=new ArrayList<>(Arrays.asList("All events","Failures","Network and Doze"));
   for(String key:keys)choices.add(labels.get(key));
+  line(body,history.morning(),14,Main.MINT);
   line(body,(current?"":"Saved snapshot. ")+(history.limited()?"Only recent events fit. ":"")+"A broadcast confirms a handoff to the app. It does not confirm a visible notification.",13,Main.SOFT);
   LinearLayout actions=new LinearLayout(ui);body.addView(actions);
   Button filter=ui.makeButton("All events");actions.addView(filter,new LinearLayout.LayoutParams(0,-2,1));

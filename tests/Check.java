@@ -1,6 +1,17 @@
 package app.hyperfix.android;
 class Check {
  public static void main(String[] args) throws Exception {
+ checkPower();
+ // Morphe filters the exported APK VIEW handlers by declared installer permission.
+ var doc=javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+     .parse(new java.io.File("app/src/main/AndroidManifest.xml"));
+ var xpath=javax.xml.xpath.XPathFactory.newInstance().newXPath();
+ String attr="@*[name()='android:name']";
+ String filter="//activity["+attr+"='.Installer' and @*[name()='android:exported']='true']/intent-filter"+
+    "[action["+attr+"='android.intent.action.VIEW'] and category["+attr+"='android.intent.category.DEFAULT']"+
+    " and data[@*[name()='android:scheme']='content'] and data[@*[name()='android:mimeType']='application/vnd.android.package-archive']]";
+ if(!"true".equals(xpath.evaluate("boolean("+filter+" and //uses-permission["+attr+"='android.permission.REQUEST_INSTALL_PACKAGES'])",doc)))
+    throw new AssertionError("APK installer discovery");
  policyChecks();
  insightsChecks();
  String physical="add device 3: /dev/input/event12\n  name:     \"gpio-keys\"\n  location: \"gpio-keys/input0\"\n    KEY (0001): 0073  02b1 \n";
@@ -173,6 +184,61 @@ class Check {
   String d=FcmGuard.describe(st,true);
   if(!writes.isEmpty() || st.socketMissing!=0 || st.noNetwork!=3 || st.reconnects!=0 || !d.contains("No network · 3 times, last 03:02"))
    throw new AssertionError("Senza rete: "+writes+"\n"+d);
+ }
+ {
+  FcmHistory h=new FcmHistory();
+  long t=java.time.LocalDate.of(2026,12,18).atTime(7,25).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+  String offline="event="+(t-6*3600000L)+" OFFLINE \n";
+  if(!h.morning().contains("No overnight"))throw new AssertionError(h.morning());
+  h.restore(offline,t);
+  if(!h.morning().contains("No return"))throw new AssertionError(h.morning());
+  h.restore(offline+"event="+(t-5000)+" OFFLINE \nevent="+t+" ONLINE \nevent="+(t+1000)+" SENT a.b\nevent="+(t+2000)+" CONNECTED \nevent="+(t+3000)+" STOPPED x.y\nevent="+(t+900000)+" SENT x.y\n",t+900001);
+  if(!h.morning().contains("01:25") || !h.morning().contains("Handoffs 1 · Failures 1") || !h.morning().contains("socket · 07:25"))throw new AssertionError(h.morning());
+ }
+ // Morning recovery: offline observed, then network confirmed with no socket -> one immediate reconnect, no duplicate.
+ for(boolean fixRunning:new boolean[]{false,true})for(String online:new String[]{"Active default network: 138\n","unexpected output\n"}){
+  java.util.List<String> writes=new java.util.ArrayList<>();
+  String[] net={"Active default network: none\n"};
+  boolean[] socket={false};
+  FcmGuard.State st=new FcmGuard.State();
+  FcmStatus.Query q=cmd->{
+   String c=String.join(" ",cmd);
+   if(cmd[0].equals("/system/bin/pidof"))return fixRunning?"4321\n":"";
+   if(cmd[0].equals("/system/bin/settings"))return "a.b, com.google.android.gms\n";
+   if(cmd[0].equals("/system/bin/pm"))return "package:com.google.android.gms uid:10255\n";
+   if(cmd[0].equals("/system/bin/cat"))return socket[0]?tcp:tcp.replace(" 10255 "," 1 ");
+   if(c.equals("/system/bin/dumpsys -t 5 connectivity --short"))return net[0];
+   if(c.contains("greezer"))return "";
+   if(c.startsWith("/system/bin/dumpsys -t 10 activity service"))return gcm;
+   writes.add(c);return "";
+  };
+  FcmGuard.step(q,st,0,"05:00");FcmGuard.step(q,st,30000,"05:01");
+  if(!writes.isEmpty())throw new AssertionError("Offline: "+writes);
+  net[0]=online;
+  FcmGuard.step(q,st,60000,"05:02");
+  long first=writes.stream().filter(w->w.contains("GCM_RECONNECT")).count();
+  FcmGuard.step(q,st,90000,"05:03");
+  long second=writes.stream().filter(w->w.contains("GCM_RECONNECT")).count();
+  boolean confirmed=online.contains("138");
+  // Confirmed online + single writer: immediate request at the first sample and none at the second.
+  // Unknown network state must not trigger either request.
+  long expectFirst=!fixRunning&&confirmed?1:0, expectSecond=expectFirst;
+  if(first!=expectFirst || second!=expectSecond || st.reconnects!=expectSecond)
+   throw new AssertionError("Ritorno rete "+confirmed+" osservatore "+fixRunning+": "+first+"/"+second+" "+writes);
+  if(!confirmed){
+   net[0]="Active default network: 139\n";
+   FcmGuard.step(q,st,120000,"05:04");
+   if(st.reconnects!=(fixRunning?0:1))throw new AssertionError("Recovery after unknown network");
+  }
+  if(!fixRunning&&confirmed){
+   // Prolonged attempts survive in Nighttime mode, and an already established socket sends nothing.
+   st.night=true;
+   for(int i=4;i<=40;i++)FcmGuard.step(q,st,i*30000L,"05:"+i);
+   long all=writes.stream().filter(w->w.contains("GCM_RECONNECT")).count();
+   if(all!=3)throw new AssertionError("Tentativi prolungati: "+all);
+   writes.clear();socket[0]=true;FcmGuard.step(q,st,50*30000L,"06:00");
+   if(!writes.isEmpty() || st.offlineSeen)throw new AssertionError("Socket presente: "+writes);
+  }
  }
  // A message retried on each reconnect counts once.
  {
@@ -397,9 +463,60 @@ class Check {
   String b=SessionStats.capture("S|test|3600000|w|77|7200000|4500000","temperature: 256\n  Charge counter: 3955000",
    raw.replace("200 mAh","450 mAh").replace("120 mAh","220 mAh").replace("8.00","12.50").replace("3.2 (20m)","5.2 (25m)").replace("4x","7x").replace("on: 4","on: 6"),packages,now+3600000);
   String report=SessionStats.report(a,b);
+  SessionStats.Live live=SessionStats.preview(a,b);
+  if(live.on!=900000 || live.off!=2700000 || live.from!=82 || live.to!=77 ||
+     !live.rate.equals("5.00 pts/h") || !live.total.equals("250.00 mAh") ||
+     !live.temperature.equals("25.6 °C") || !live.display.contains("Screen on") ||
+     !live.standby.contains("Deep Doze") || !live.apps[1].startsWith("a.chat|4.5|") ||
+     SessionStats.preview(a,a)!=null || SessionStats.preview(a,b.replace("|w|","|reset|"))!=null ||
+     SessionStats.preview(a,b.replace("|77|","|76|")).to!=76 || !report.equals(SessionStats.report(a,b)))
+     throw new AssertionError("Live measurement isolation");
   for(String match:new String[]{"Charge counter drop · 245.00 mAh","250.00 mAh","Screen on · 15m","Screen off · 45m","2 pts","400.0 mAh/h","Screen activations · 3","a.chat|4.5|2.0|300000","24.5 → 25.6"})
    if(!report.contains(match))throw new AssertionError(match+" missing in "+report);
   if(report.contains("b.game")||SessionStats.report(a,b.replace("|w|","|reset|"))!=null||
     SessionStats.report(a,b.replace("a.chat","other.pkg")).contains("other.pkg"))throw new AssertionError("Session isolation");
+ }
+ static void checkPower()throws Exception{
+  class Fake implements FcmStatus.Query{
+   String value="null";int writes;boolean enabled=true;
+   public String read(String... c){
+    if(c[0].endsWith("/pm"))return enabled?"package:com.google.android.apps.walletnfcrel":"";
+    if(!c[1].equals("--user") || !c[2].equals("0"))throw new AssertionError();
+    if(c[4].equals("secure")){
+     if(!c[3].equals("get"))throw new AssertionError();
+     if(c[5].equals("voice_recognition_service"))return enabled?"com.google.android.tts/Test":"null";
+     if(c[5].startsWith("nfc"))return "null";
+     return "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+    }
+    if(!c[5].equals("long_press_power_key")&&!c[5].equals("double_click_power_key"))throw new AssertionError();
+    if(c[3].equals("get"))return value;
+    writes++;value=c[3].equals("delete")?"null":c[6];return "";
+   }
+  }
+  for(PowerShortcut s:PowerShortcut.values()){
+   Fake f=new Fake();
+   f.value=s.target;
+   f.enabled=false;
+   if(!"OK".equals(PowerShortcut.handle(f,s+":disable")) || !f.value.equals("none"))throw new AssertionError();
+   PowerShortcut.handle(f,s+":disable");
+   PowerShortcut.handle(f,s+":apply:none");
+   PowerShortcut.handle(f,s+":disable:launch_camera");
+   if(f.writes!=1)throw new AssertionError();
+   f.enabled=true;
+   if(!"OK".equals(PowerShortcut.handle(f,s+":apply:none")) || !s.target.equals(f.value))throw new AssertionError();
+   f.value="launch_camera";
+   PowerShortcut.handle(f,s+":disable");
+   if(f.writes!=2 || !f.value.equals("launch_camera"))throw new AssertionError();
+   f=new Fake();
+   if(!PowerShortcut.handle(f,s.name()).equals(s==PowerShortcut.GEMINI?"null:11":"null:10"))throw new AssertionError();
+   f.enabled=false;
+   PowerShortcut.handle(f,s+":apply:null");
+   f.enabled=true;
+   PowerShortcut.handle(f,s+":apply:none");
+   PowerShortcut.handle(f,s+":restore:none;id");
+   if(f.writes!=0 || !"OK".equals(PowerShortcut.handle(f,s+":apply:null")) || !s.target.equals(f.value))throw new AssertionError();
+   PowerShortcut.handle(f,s+":apply:null");
+   if(f.writes!=1 || !"OK".equals(PowerShortcut.handle(f,s+":restore:null")) || !f.value.equals("null"))throw new AssertionError();
+  }
  }
 }

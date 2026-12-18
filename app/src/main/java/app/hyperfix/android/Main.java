@@ -144,7 +144,7 @@ public class Main extends Activity {
    detail.setVisibility(info.isEmpty()?8:0);
   }
  }
- private View lastCard,cardKey,cardFcm,cardColors,cardUsage;
+ private View lastCard,cardKey,cardFcm,cardColors;
  // Opens a page from the Dashboard on the card of that service: the first card of a page keeps the title in view.
  // A short page gets just enough bottom space for the card to reach the top; the space goes when the page is chosen again.
  void show(int page,View card){
@@ -708,6 +708,7 @@ public class Main extends Activity {
   Switch sw=option(title,null,()->prefs.edit().putBoolean(key,!prefs.getBoolean(key,true)).apply());
   sw.setChecked(prefs.getBoolean(key,true));
  }
+ private LiveBattery live;
  private void dischargePanel(int white,int soft){
   SharedPreferences prefs=Bridge.prefs(this);
   cycleOption(prefs,ChargeCycle.AUTO,"Start when unplugged");
@@ -719,16 +720,13 @@ public class Main extends Activity {
   Runnable render=()->{
    String start=prefs.getString(startKey,"");
    StringBuilder t=new StringBuilder();
-   if(!start.isEmpty()){
-    String since="running";
-    try{long d=SystemClock.elapsedRealtime()-Long.parseLong(start.split("[|]")[2]);if(d<0)since="stopped by a reboot, cancel it";else if(d>60000)since="running for "+(d>=3600000?d/3600000+"h ":"")+(d/60000%60)+"m";}catch(Exception ignored){}
-    t.append("Measurement · ").append(since).append('\n');
-   }
+   live.sessionChanged();
    // "Hyperfix" is the key of the last finished measurement (Magic Rear results are no longer shown).
    String note=prefs.getString(ChargeCycle.NOTE,"");
    if(!note.isEmpty())t.append(note).append('\n');
    String r=prefs.getString("Hyperfix",null);
-   if(r!=null)t.append("LAST MEASUREMENT\n").append(dischargeRows(r));
+   if(start.isEmpty() && r!=null)t.append("LAST MEASUREMENT\n").append(dischargeRows(r));
+   info.setVisibility(!start.isEmpty() && t.length()==0?8:0);
    fill(info,t.length()==0?"No measurement yet.":t.toString(),false);
   };
   render.run();
@@ -746,13 +744,18 @@ public class Main extends Activity {
   };
   prefs.registerOnSharedPreferenceChangeListener(cycleListener);
   clear.setOnClickListener(v->{
-   prefs.edit().remove(startKey).remove(ChargeCycle.NOTE).apply();
-   render.run();
-   say(notice,"");
-   sample.setText("Start measurement");
-   clear.setVisibility(8);
+   String current=prefs.getString(startKey,"");
+   new AlertDialog.Builder(this).setTitle("Discard measurement?")
+    .setMessage("This will delete the current reading without saving a report.")
+    .setNegativeButton("Keep measuring",null).setPositiveButton("Discard",(dialog,which)->{
+     if(current.equals(prefs.getString(startKey,"")))prefs.edit().remove(startKey).remove(ChargeCycle.NOTE).apply();
+     say(notice,"");
+    }).show();
   });
   sample.setOnClickListener(v->{
+   String expected=prefs.getString(startKey,"");
+   Runnable read=()->{
+    if(!expected.equals(prefs.getString(startKey,"")))return;
    String initial=prefs.getString(startKey,"");
    say(notice,"Reading the battery…");
    sample.setEnabled(false);
@@ -781,6 +784,11 @@ public class Main extends Activity {
      clear.setVisibility(prefs.contains(startKey)?0:8);
     });
    }).start();
+   };
+   if(expected.isEmpty())read.run();
+   else new AlertDialog.Builder(this).setTitle("Finish measurement?")
+    .setMessage("Save a report now and end this session.")
+    .setNegativeButton("Keep measuring",null).setPositiveButton("Finish",(dialog,which)->read.run()).show();
   });
  }
  // Discharge.compare: "120 min · 3 points lost · 1.50 points/h · 80% screen off".
@@ -795,6 +803,7 @@ public class Main extends Activity {
  }
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
  Runnable update=new Runnable(){public void run(){
+  live.tick(tab==4);
   syncControls();
   pollContinuous();
   refreshTiles();
@@ -811,6 +820,7 @@ public class Main extends Activity {
  }
  protected void onPause(){
   statusGeneration++;
+  live.tick(false);
   h.removeCallbacks(update);
   Context a=getApplicationContext();
   new Thread(()->Bridge.keepFcm(a),"Hyperfix-keep").start();
@@ -867,7 +877,7 @@ public class Main extends Activity {
   installer.detail.setVisibility(View.GONE);
   tColors=tile("nav_palette","System colours",()->show(3,cardColors));
   tWall=tile("nav_palette","Theme and wallpapers",()->show(3,cardTheme));
-  tBattery=tile("nav_battery","Battery",()->show(4,cardUsage));
+  tBattery=tile("nav_battery","Battery",()->show(4,null));
   resumed=label("",13,SOFT);resumed.setPadding(dp(6),dp(14),0,0);
   label("Hyperfix "+version()+"\nShizuku API © 2021 RikkaW, MIT licence included.",12,SOFT).setPadding(dp(6),dp(6),0,0);
 
@@ -887,6 +897,11 @@ public class Main extends Activity {
    on->{KeyActions.Config c=keyConfig();c.vibrate=on;saveKeyConfig(c);});
   keyHint=label("",13,WARN);
   showKeyConfig();
+
+  section("Power button",true);
+  label("HyperOS shortcuts · Review settings before applying changes.",14,SOFT);
+  button("Hold 0.5 s · Gemini",()->PowerPanel.open(this,PowerShortcut.GEMINI));
+  button("Double press · Google Wallet",()->PowerPanel.open(this,PowerShortcut.WALLET));
 
   page("Notifications",null);
   section("Push notifications",true);cardFcm=lastCard;
@@ -952,7 +967,11 @@ public class Main extends Activity {
   lb[1].setOnClickListener(x->keepCurrentWallpaper(true,false));
 
   page("Battery",null);
-  section("Usage",true);cardUsage=lastCard;
+  section("Current session",true);
+  live=new LiveBattery(this,box,lastCard);
+  section("Discharge",true);
+  dischargePanel(WHITE,SOFT);
+  section("Android usage",false);
   label("Estimates since the last charge. A dash means no data.",14,SOFT);
   Button[] rc=buttons("Read usage","Copy summary");
   Button read=rc[0],copy=rc[1];
@@ -973,8 +992,7 @@ public class Main extends Activity {
    if(loading||!raw.startsWith("Battery usage")){toast("Read the usage first");return;}
    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Hyperfix",Report.share(raw)));toast("Summary copied without the app list");
   });
-  section("Discharge",true);
-  dischargePanel(WHITE,SOFT);
+
 
 
   String[][] items={{"Dashboard","nav_dashboard"},{"AI key","nav_key"},{"Notifications","nav_bell"},{"Appearance","nav_palette"},{"Battery","nav_battery"}};

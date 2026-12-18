@@ -19,7 +19,9 @@ Press the AI button once to search what’s on your screen. Press it twice to op
 
 **AI key** · Assign separate actions to single and double presses. Start Circle to Search, toggle the flashlight, control music or launch an app. HyperOS keeps the long press.
 
-**Alerts** · Review up to 24 hours of local events by app, network state and failed attempts. Check the Firebase Cloud Messaging (FCM) connection and reconnect Google Play services when needed. Manage Auto unstop, Aurogon, Autostart and battery exemptions per app. Optional nighttime protection keeps deep Doze enabled and requires a working network. Delivery still depends on the network, Google and the receiving app.
+**Power button** · In **AI key → Power button**, enable or disable the Google assistant shortcut (hold for 0.5 seconds) and Google Wallet (double press) independently. Choose Gemini in Google first. Hyperfix leaves your default assistant and payment app unchanged.
+
+**Alerts** · Review up to 24 hours of local events by app, network state and failed attempts. Check the Firebase Cloud Messaging (FCM) connection and reconnect Google Play services when needed. Manage Auto unstop, Aurogon, Autostart and battery exemptions per app. Optional nighttime protection keeps deep Doze enabled and requires a working network. After an observed outage, Hyperfix requests a reconnect if the network returns and the push socket is still missing. History shows the first 15 minutes of recorded handoffs and failures after an overnight outage. A handoff does not guarantee a visible notification. Delivery still depends on the network, Google and the receiving app.
 
 **APK installer** · Review the package, version and signing certificate in English before installing an APK or a set of splits. Android or HyperOS may still show system prompts. Only install software you trust.
 
@@ -29,9 +31,9 @@ Press the AI button once to search what’s on your screen. Press it twice to op
 
 <br clear="all">
 
-## Roadmap
+## Live battery readings
 
-- [ ] Show live battery statistics during a measurement, including screen-on and screen-off time, drain rate and available per-app estimates.
+Open **Battery → Current session** to review screen time, drain, standby and app usage without stopping the measurement. Readings refresh every 30 seconds while the page is open. Android may update energy estimates less frequently.
 
 ## Screenshots
 
@@ -54,6 +56,8 @@ Other models and firmware versions may use different system services or key code
 5. In **AI key**, configure the single and double press actions. Turn on **Continuous listening** and test the physical button on an unlocked screen. HyperOS handles long presses.
 
 ## Permissions and limits
+
+Hyperfix declares REQUEST_INSTALL_PACKAGES so external installer lists such as Morphe Manager can discover it. Choose Hyperfix Installer in the calling app. Installation still requires your confirmation and Shizuku.
 
 Shizuku grants powerful shell-level access. The AI key listener filters for the dedicated key. Accessibility is optional and cannot read window contents. The Google assistant may receive screen context when invoked. Hyperfix stores preferences, selected app names and saved wallpapers locally. No analytics or tracking SDK is included. Review diagnostics before sharing.
 
