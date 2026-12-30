@@ -186,5 +186,5 @@ final class Insights {
   filter.setOnClickListener(v->new AlertDialog.Builder(ui).setTitle("Filter events").setItems(choices.toArray(new String[0]),(d,n)->select.accept(n)).show());
   select.accept(0);
  }
- private static boolean failure(FcmHistory.Entry e){return e.kind==FcmHistory.Kind.FAILED||e.kind==FcmHistory.Kind.STOPPED;}
+ private static boolean failure(FcmHistory.Entry e){return e.kind==FcmHistory.Kind.UNVERIFIED||e.kind==FcmHistory.Kind.FAILED||e.kind==FcmHistory.Kind.STOPPED;}
 }

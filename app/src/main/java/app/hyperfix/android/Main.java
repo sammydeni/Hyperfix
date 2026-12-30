@@ -42,7 +42,7 @@ public class Main extends Activity {
    header.setPadding(dp(6),dp(8),dp(4),dp(14));
    TextView heading=tv(title,34,WHITE);Expressive.weight(heading,700);heading.setLetterSpacing(-.035f);
    heading.setAccessibilityHeading(true);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-   String[] icons={"nav_dashboard","nav_key","nav_bell","nav_palette","nav_battery"};
+   String[] icons={"nav_dashboard","nav_key","nav_bell","nav_palette","nav_tools"};
    ImageView stamp=new ImageView(this);
    stamp.setImageResource(getResources().getIdentifier(icons[index],"drawable",getPackageName()));
    stamp.setImageTintList(android.content.res.ColorStateList.valueOf(Expressive.INK));
@@ -60,7 +60,7 @@ public class Main extends Activity {
   ImageView img=new ImageView(this);
   img.setImageResource(getResources().getIdentifier(icon,"drawable",getPackageName()));
   item.addView(img,new LinearLayout.LayoutParams(dp(23),dp(23)));
-  String[] names={"Home","AI key","Alerts","Style","Battery"};
+  String[] names={"Home","Buttons","Alerts","Style","Tools"};
   TextView label=tv(names[i],14,Expressive.INK);Expressive.weight(label,680);
   label.setPadding(dp(6),0,0,0);label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
   label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -128,7 +128,7 @@ public class Main extends Activity {
   box=body;
   return body;
  }
- // Dashboard: one card per service, with its state; a tap opens the page or the controls.
+ // Home: one card per service, with its state; a tap opens the page or the controls.
  static final int OK=Expressive.MINT,WARN=0xffffd18a,ERR=0xffffa69e,OFF=0xffaea8bd;
  final class Tile {
   final TextView state,detail;
@@ -144,8 +144,93 @@ public class Main extends Activity {
    detail.setVisibility(info.isEmpty()?8:0);
   }
  }
- private View lastCard,cardKey,cardFcm,cardColors;
- // Opens a page from the Dashboard on the card of that service: the first card of a page keeps the title in view.
+ private View lastCard,cardKey,cardFcm,cardColors,cardShots;
+ private ShotPanel shots;
+ private Switch offSwitch,offFull;
+ private TextView offStatus,autoApps,tileRow;
+ private PushPanel push;
+ private View fade;
+ // Pages opened from a row, on top of the five main ones. Back closes them one at a time.
+ private static final class Sub{String title;Runnable build;ScrollView view;}
+ private final java.util.ArrayDeque<Sub> subs=new java.util.ArrayDeque<>();
+ void open(String title,Runnable build){
+  Sub s=new Sub();s.title=title;s.build=build;
+  if(!subs.isEmpty())subs.peek().view.setVisibility(View.GONE);
+  subs.push(s);draw(s);chrome();
+ }
+ private void draw(Sub s){
+  ScrollView sv=s.view=new ScrollView(this);sv.setBackgroundColor(BG);sv.setClickable(true);
+  LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(16),dp(14),dp(16),dp(32));sv.addView(l);
+  LinearLayout header=new LinearLayout(this);header.setGravity(android.view.Gravity.CENTER_VERTICAL);header.setPadding(0,dp(8),dp(4),dp(10));
+  ImageView back=new ImageView(this);
+  back.setImageResource(getResources().getIdentifier("ic_chevron","drawable",getPackageName()));
+  back.setImageTintList(android.content.res.ColorStateList.valueOf(WHITE));back.setRotation(180);
+  back.setPadding(dp(12),dp(12),dp(12),dp(12));back.setContentDescription("Back");back.setOnClickListener(v->back());
+  header.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
+  TextView heading=tv(s.title,27,WHITE);Expressive.weight(heading,700);heading.setAccessibilityHeading(true);
+  header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+  l.addView(header,new LinearLayout.LayoutParams(-1,-2));
+  root=l;box=l;
+  content.addView(sv,new FrameLayout.LayoutParams(-1,-1));
+  s.build.run();
+ }
+ // Builds the open page again after a change, at the same place.
+ void redraw(){
+  Sub s=subs.peek();
+  if(s==null)return;
+  int y=s.view.getScrollY();
+  content.removeView(s.view);draw(s);
+  ScrollView v=s.view;
+  for(int ms:new int[]{0,300})v.postDelayed(()->{if(v.getScrollY()==0)v.scrollTo(0,y);},ms);
+ }
+ private boolean back(){
+  if(subs.isEmpty())return false;
+  android.view.inputmethod.InputMethodManager keyboard=getSystemService(android.view.inputmethod.InputMethodManager.class);
+  keyboard.hideSoftInputFromWindow(content.getWindowToken(),0);
+  content.removeView(subs.pop().view);
+  if(!subs.isEmpty())subs.peek().view.setVisibility(View.VISIBLE);
+  chrome();push.refresh();refreshTiles();
+  return true;
+ }
+ private void chrome(){
+  int v=subs.isEmpty()?View.VISIBLE:View.GONE;
+  navigation.setVisibility(v);fade.setVisibility(v);pages.get(tab).setVisibility(v);
+ }
+ @Override public void onBackPressed(){if(!back())super.onBackPressed();}
+ // Reads in the background, then adds the result to the page if it is still the open one.
+ <T> void load(java.util.concurrent.Callable<T> task,java.util.function.Consumer<T> show){
+  View page=subs.isEmpty()?null:subs.peek().view;
+  LinearLayout into=box,base=root;
+  TextView wait=label("Loading…",14,SOFT);
+  new Thread(()->{
+   T v=null;
+   try{v=task.call();}catch(Exception ignored){}
+   T value=v;
+   h.post(()->{
+    if(isDestroyed()||subs.isEmpty()||subs.peek().view!=page)return;
+    into.removeView(wait);box=into;root=base;
+    if(value==null)label("Could not read this. Check Shizuku, go back and try again.",14,WARN);
+    else show.accept(value);
+   });
+  },"Hyperfix-load").start();
+ }
+ // Search field for the rows put in the returned map (view, name).
+ java.util.Map<View,String> filter(){
+  java.util.Map<View,String> rows=new java.util.LinkedHashMap<>();
+  EditText e=new EditText(this);e.setHint("Search");e.setSingleLine(true);e.setTextColor(WHITE);e.setHintTextColor(SOFT);e.setTextSize(16);
+  e.setBackground(Expressive.shape(0xff302f3a,dp(24),dp(24)));e.setPadding(dp(18),dp(12),dp(18),dp(12));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,dp(6));box.addView(e,lp);
+  e.addTextChangedListener(new android.text.TextWatcher(){
+   @Override public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+   @Override public void onTextChanged(CharSequence s,int a,int b,int c){
+    String q=s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+    rows.forEach((v,name)->v.setVisibility(name.toLowerCase(java.util.Locale.ROOT).contains(q)?View.VISIBLE:View.GONE));
+   }
+   @Override public void afterTextChanged(android.text.Editable s){}
+  });
+  return rows;
+ }
+ // Opens a page from Home on the card of that service: the first card of a page keeps the title in view.
  // A short page gets just enough bottom space for the card to reach the top; the space goes when the page is chosen again.
  void show(int page,View card){
   select(page);
@@ -167,9 +252,9 @@ public class Main extends Activity {
   });
   v.requestLayout();
  }
- private Tile tPower,tShizuku,tKeeper,tKey,tFcm,tColors,tWall,tBattery;
+ private Tile tPower,tShizuku,tKeeper,tKey,tFcm,tWall,tShots;
  void group(String title){
-  previousTile=null;groupIndex++;
+  previousTile=null;groupIndex++;box=root;
   TextView g=label(title,18,Expressive.ACCENTS[groupIndex]);
   Expressive.weight(g,650);g.setAccessibilityHeading(true);g.setPadding(dp(10),dp(20),0,dp(8));
  }
@@ -209,23 +294,28 @@ public class Main extends Activity {
   return t;
  }
  private void refreshTiles(){
+  if(waitingSession!=null&&Bridge.running())waitingSession.dismiss();
   if(tShizuku==null)return;
   boolean running=false,ready=false;
-  try{running=Shizuku.pingBinder();ready=Bridge.ready();}catch(Exception ignored){}
+  try{running=Bridge.running();ready=Bridge.ready();}catch(Exception ignored){}
   if(checking&&!ready)tShizuku.set(MINT,"Checking…",null);
-  else if(!running)tShizuku.set(ERR,"Not running","Start it from Shizuku: without Shizuku the AI key and FCM protection stop.");
+  else if(!running)tShizuku.set(ERR,"Not running","Tap to open it.");
   else if(!ready)tShizuku.set(WARN,"Permission needed","Tap to authorise Hyperfix.");
+  else if(Bridge.builtIn())tShizuku.set(OK,"Built-in service active","Hyperfix only · Tap to end session");
   else tShizuku.set(OK,"Running and authorised",null);
   boolean keep=Keeper.enabled(this);
   if(keep)tKeeper.set(OK,"On",null);
   else tKeeper.set(WARN,"Off","Tap to open the Accessibility settings.");
   if(getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()))tPower.set(OK,"No restrictions",null);
-  else tPower.set(WARN,"Restricted","HyperOS may delay the checks that restart the key and FCM protection. Tap to allow.");
-  if(checking||unavailable)tKey.set(checking?MINT:WARN,checking?"Checking…":"Unavailable",null);
+  else tPower.set(WARN,"Restricted","HyperOS may stop Hyperfix in the background. Tap to allow.");
+  boolean paused=PausePanel.paused(this);
+  if(paused&&!active)tKey.set(OFF,"Paused",null);
+  else if(checking||unavailable)tKey.set(checking?MINT:WARN,checking?"Checking…":"Unavailable",null);
   else if(switching)tKey.set(MINT,"Updating…",null);
   else if(active)tKey.set(OK,"Listening",keySummary());
   else tKey.set(ready?OFF:ERR,"Stopped",activeStatus.startsWith("Continuous listening is off")?keySummary():activeStatus);
-  if(checking||unavailable)tFcm.set(checking?MINT:WARN,checking?"Checking…":"Unavailable",null);
+  if(paused&&!fcmActive)tFcm.set(OFF,"Paused",null);
+  else if(checking||unavailable)tFcm.set(checking?MINT:WARN,checking?"Checking…":"Unavailable",null);
   else if(fcmSwitching)tFcm.set(MINT,"Updating…",null);
   else if(fcmActive){
    boolean observer=fcmText.contains("observer");
@@ -235,11 +325,6 @@ public class Main extends Activity {
    if(n>0)info+=(info.isEmpty()?"":" · ")+"wakes "+n+(n==1?" app":" apps");
    tFcm.set(observer?WARN:OK,observer?"Observing":"Running",info);
   }else tFcm.set(ready?OFF:ERR,"Stopped","Notifications depend on HyperOS rules alone.");
-  // The worker already runs for the key and FCM: read the colours once per visit.
-  if(ready && !monetTried && monetRaw==null){monetTried=true;readMonet(null);}
-  String colors=Bridge.prefs(this).getString("monetDesc",null);
-  if(colors==null)tColors.set(OFF,ready?"Reading…":"Needs Shizuku",null);
-  else{String[] c=colors.split(" · style ",2);tColors.set(OK,c[0],c.length>1?"Style "+c[1]:null);}
   int kept=(Walls.keep(this,false)?1:0)+(Walls.keep(this,true)?1:0);
   String walls=kept==0?null:kept==2?"Home and lock wallpapers kept":Walls.keep(this,false)?"Home wallpaper kept":"Lock wallpaper kept";
   if(DrmGuard.wanted(this)){
@@ -247,39 +332,93 @@ public class Main extends Activity {
   }
   else if(walls!=null)tWall.set(OK,walls,null);
   else tWall.set(OFF,"Not kept",null);
-  boolean measuring=Bridge.prefs(this).contains("dischargeStart");
-  tBattery.set(measuring?MINT:OFF,measuring?"Measurement running":"No measurement running",null);
-  int warn=0;for(Tile t:new Tile[]{tShizuku,tKeeper,tPower,tKey,tFcm,tWall})if(t.level==ERR||t.level==WARN)warn++;
+  if(paused&&ShotPanel.wanted(this))tShots.set(OFF,"Paused",null);
+  else if(checking)tShots.set(MINT,"Checking…",null);else shots.tile(tShots);
+  refreshOff(paused);
+  int warn=0;for(Tile t:new Tile[]{tShizuku,tKeeper,tPower,tKey,tFcm,tWall,tShots})if(t.level==ERR||t.level==WARN)warn++;
   boolean pending=switching || fcmSwitching || (!active && Bridge.prefs(this).getBoolean("wantKey",false))
     || (!fcmActive && Bridge.prefs(this).getBoolean("wantFcm",false));
-  String head=checking?"Checking services…":warn>0?(warn==1?"1 service needs attention":warn+" services need attention"):
+  String head=paused?PausePanel.summary(this):checking?"Checking services…":warn>0?(warn==1?"1 service needs attention":warn+" services need attention"):
     pending?"Waiting for services…":active && fcmActive?"Everything is running":"No issues detected";
   mark.setWarning(warn>0);
   if(!head.contentEquals(summary.getText()))summary.setText(head);
  }
+ private void refreshOff(boolean paused){
+  String busy=OffSwitch.busy(),app=AutoStop.active(this),problem=OffSwitch.problem(this),text;
+  if(busy.isEmpty()&&offSwitch.isChecked()==paused)offSwitch.setChecked(!paused);
+  offSwitch.setEnabled(busy.isEmpty()&&!switching&&!fcmSwitching);
+  boolean full=PlusControl.supported(this);
+  if(!busy.isEmpty())text=busy;
+  else if(!paused)text=problem.isEmpty()?"One switch for the AI key, FCM protection"+(OffSwitch.full(this)&&full?", screenshots, Shizuku+ and debugging.":" and screenshots."):problem;
+  else if(!app.isEmpty())text=AutoStop.result(this).isEmpty()?"Off for "+AutoStop.label(this,app)+". Comes back after you leave it.":AutoStop.result(this);
+  else text=!problem.isEmpty()?problem:PlusControl.offerResume(this)?"Off, with Shizuku+ and debugging. Stays off until you turn it on.":"Off. Stays off until you turn it on.";
+  if(!text.contentEquals(offStatus.getText()))offStatus.setText(text);
+  offStatus.setTextColor(busy.isEmpty()&&!problem.isEmpty()?WARN:SOFT);
+  if(offFull.isChecked()!=(OffSwitch.full(this)&&full))offFull.setChecked(OffSwitch.full(this)&&full);
+  offFull.setEnabled(full&&!paused&&busy.isEmpty());
+  info(offFull,full?"Shizuku+ stops for every app. USB and Wireless debugging go off with it and come back together.":"Needs Shizuku+ with its automation plugin.");
+  String apps=AutoPanel.summary(this);
+  if(!apps.contentEquals(autoApps.getText()))autoApps.setText(apps);
+  tileRow.setText(OffTile.added(this)?"Added":"Tap to add");
+ }
+ private void addTile(){
+  if(Build.VERSION.SDK_INT<33){toast("Edit the Quick Settings panel and add Hyperfix");return;}
+  getSystemService(StatusBarManager.class).requestAddTileService(new ComponentName(this,OffTile.class),"Hyperfix",
+   android.graphics.drawable.Icon.createWithResource(this,getResources().getIdentifier("ic_tile","drawable",getPackageName())),getMainExecutor(),
+   r->{
+    if(r==StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED||r==StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)Bridge.prefs(this).edit().putBoolean("tileAdded",true).apply();
+    else if(r>=1000)toast("Edit the Quick Settings panel and add Hyperfix");
+    refreshTiles();
+   });
+ }
  private void manageShizuku(){
   boolean running=false,ready=false;
-  try{running=Shizuku.pingBinder();ready=Bridge.ready();}catch(Exception ignored){}
-  AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Shizuku")
-   .setMessage(!running?"Shizuku is not running. Open Shizuku and start the service. See Setup guide for pairing instructions.":
-     ready?"Shizuku is running and Hyperfix is authorised. The Hyperfix service runs as a Shizuku process: it reads the AI key, protects FCM and changes the system colours.":
-     "Shizuku is running, but Hyperfix is not authorised yet.")
-   .setNegativeButton("Close",null)
-   .setNeutralButton("Open Shizuku",(x,w)->{
-    Intent i=getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
-    if(i==null)toast("Shizuku not found");else startActivity(i);
-   });
-  if(running && !ready)d.setPositiveButton("Authorise",(x,w)->{try{Shizuku.requestPermission(11);}catch(Exception e){toast("Authorise Hyperfix from Shizuku");}});
-  d.show();
+  try{running=Bridge.running();ready=Bridge.ready();}catch(Exception ignored){}
+  if(Bridge.builtIn()){endSession();return;}
+  boolean manager=SessionProvider.manager(this);
+  if(running&&!ready){try{Shizuku.requestPermission(11);}catch(Exception e){toast("Authorise Hyperfix from Shizuku");}return;}
+  if(manager){
+   Intent i=getPackageManager().getLaunchIntentForPackage(PlusControl.MANAGER);
+   if(i==null)toast("Shizuku not found");else startActivity(i);
+   return;
+  }
+  boolean canOffer=!manager&&!running&&Build.VERSION.SDK_INT>=31;
+  if(!canOffer){toast("Install Shizuku first");return;}
+  offerSession();
  }
- private void manageKeeper(){
-  new AlertDialog.Builder(this).setTitle("Accessibility")
-   .setMessage(getString(getResources().getIdentifier("keeper","string",getPackageName()))+"\n\nAutostart is also needed to start again after a restart.")
-   .setPositiveButton("Accessibility",(x,w)->startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)))
-   .setNeutralButton("Autostart",(x,w)->{
-    try{startActivity(new Intent().setClassName("com.miui.securitycenter","com.miui.permcenter.autostart.AutoStartManagementActivity"));}
-    catch(Exception e){startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
+ private AlertDialog waitingSession;
+ private void offerSession(){
+  new AlertDialog.Builder(this).setTitle("Allow a built-in session?")
+   .setMessage("Hyperfix can use shell privileges for its own features. It cannot grant access to other apps. Only continue with your own trusted computer.\n\nKeep the terminal open. Access ends when the Hyperfix process closes or you stop the session.")
+   .setNegativeButton("Cancel",null).setPositiveButton("Allow once",(d,w)->{
+    SessionProvider.approval.open(SystemClock.elapsedRealtime());
+    waitingSession=new AlertDialog.Builder(this).setTitle("Waiting for your computer")
+     .setMessage("Run bash scripts/local-service.sh Hyperfix.apk in the Hyperfix project within two minutes. Keep this window open.")
+     .setNegativeButton("Cancel",null).create();
+    AlertDialog current=waitingSession;
+    Runnable expire=()->{if(waitingSession==current)current.dismiss();};
+    current.setOnDismissListener(x->{
+     h.removeCallbacks(expire);
+     if(waitingSession==current){SessionProvider.approval.cancel();waitingSession=null;}
+    });
+    current.show();
+    h.postDelayed(expire,SessionRules.LIMIT_MS);
    }).show();
+ }
+ private void endSession(){
+  new AlertDialog.Builder(this).setTitle("Built-in service")
+   .setMessage("Only Hyperfix has access. Ending this session stops its listeners and keeps your settings. Any active voice note will end.")
+   .setNegativeButton("Close",null).setPositiveButton("End session",(d,w)->new Thread(()->{
+    try{Bridge.endLocal(getApplicationContext());}
+    catch(Exception e){runOnUiThread(()->toast("Check the session status."));}
+   },"Hyperfix-stop").start()).show();
+ }
+ void manageKeeper(){
+  startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+ }
+ private void manageAutostart(){
+  try{startActivity(new Intent().setClassName("com.miui.securitycenter","com.miui.permcenter.autostart.AutoStartManagementActivity"));}
+  catch(Exception e){startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
  }
  // Battery optimisation exemption: the system dialog asks the user; Settings as fallback.
  void managePower(){
@@ -515,7 +654,7 @@ public class Main extends Activity {
   Context a=getApplicationContext();
   int generation=statusGeneration;
   new Thread(()->{
-   String key=null,push=null;
+   String key=null,push=null,shot=null;
    try{
     if(Bridge.ready()){
      if(!resumeTried){
@@ -524,9 +663,10 @@ public class Main extends Activity {
      }
      key=Bridge.peek(a,12,"0|Continuous listening is off.",null);
      push=Bridge.peek(a,15,"0|FCM protection is off.",null);
+     shot=Bridge.peek(a,35,"0|0",null);
     }
    }catch(Exception ignored){}
-   final String k=key,f=push;
+   final String k=key,f=push,s=shot;
    h.post(()->{
     polling.set(false);
     if(isDestroyed()||generation!=statusGeneration)return;
@@ -537,6 +677,7 @@ public class Main extends Activity {
     }else if(!checking||SystemClock.elapsedRealtime()-checkStarted>=3000){
      checking=false;unavailable=true;
     }
+    shots.update(s);
     syncControls();refreshTiles();
    });
   },"Hyperfix-status").start();
@@ -632,12 +773,13 @@ public class Main extends Activity {
  }
  private void syncControls(){
   syncWalls();
-  if(checking||unavailable){
+  boolean paused=PausePanel.paused(this);
+  if(paused||checking||unavailable){
    SharedPreferences prefs=Bridge.prefs(this);
    continuous.setChecked(prefs.getBoolean("wantKey",false));
    fcmGuardToggle.setChecked(prefs.getBoolean("wantFcm",false));
    continuous.setEnabled(false);fcmGuardToggle.setEnabled(false);
-   String note=checking?"Checking service status…":"Cannot read services. Check Shizuku.";
+   String note=paused?PausePanel.NOTE:checking?"Checking service status…":"Cannot read services. Check Shizuku.";
    fill(continuousStatus,note,true);fill(fcmGuardStatus,note,true);fill(fcmDetails,note,false);
    return;
   }
@@ -654,6 +796,7 @@ public class Main extends Activity {
   continuous.setEnabled(!switching);
  }
  private void toggleContinuous(){
+  if(PausePanel.guard(this))return;
   if(switching)return;
   boolean stop=active;
   if(!stop){
@@ -679,6 +822,7 @@ public class Main extends Activity {
   },"Hyperfix-toggle").start();
  }
  private void toggleFcmGuard(){
+  if(PausePanel.guard(this))return;
   if(fcmSwitching)return;
   boolean stop=fcmActive;
   try{if(!Bridge.ready()){toast("Authorise Shizuku first.");return;}}catch(Exception e){return;}
@@ -813,8 +957,13 @@ public class Main extends Activity {
   if(!rt.contentEquals(resumed.getText()))resumed.setText(rt);
   h.postDelayed(this,900);
  }};
+ @Override protected void onNewIntent(Intent intent){
+  super.onNewIntent(intent);
+  setIntent(intent);
+ }
  protected void onResume(){
   super.onResume();resumeTried=false;
+  if(holdPanel!=null)showKeyConfig();
   checkStarted=SystemClock.elapsedRealtime();
   update.run();
  }
@@ -824,6 +973,7 @@ public class Main extends Activity {
   h.removeCallbacks(update);
   Context a=getApplicationContext();
   new Thread(()->Bridge.keepFcm(a),"Hyperfix-keep").start();
+  if(waitingSession!=null){SessionProvider.approval.cancel();waitingSession.dismiss();}
   super.onPause();
  }
  @Override protected void onSaveInstanceState(Bundle out){
@@ -839,7 +989,7 @@ public class Main extends Activity {
   GradientDrawable shell=Expressive.shape(0xff373341,dp(40),dp(40));
   shell.setStroke(dp(1),0x26ffffff);nav.setBackground(shell);
   FrameLayout.LayoutParams dock=new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
-  View fade=new View(this);
+  fade=new View(this);
   fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{BG&0xffffff,0xdf121118,BG}));
   FrameLayout.LayoutParams shade=new FrameLayout.LayoutParams(-1,dp(99),android.view.Gravity.BOTTOM);
   frame.addView(fade,shade);
@@ -860,56 +1010,63 @@ public class Main extends Activity {
    return in;
   });
 
-  page("Dashboard",null);
-  Button guide=button("Setup guide",()->Setup.show(this));
-  guide.setContentDescription("Open Hyperfix setup guide");
-  group("Core");
-  tShizuku=tile("ic_bolt","Shizuku",this::manageShizuku);
-  tKeeper=tile("ic_accessibility","Accessibility",this::manageKeeper);
-  tPower=tile("nav_battery","Battery restrictions",this::managePower);
+  page("Home",null);
+  section("On and off",true);
+  offSwitch=master("Hyperfix",()->{
+   OffSwitch.flip(this,PausePanel.paused(this));
+   statusGeneration++;refreshTiles();
+  });
+  offStatus=label("",14,SOFT);
+  offFull=option("Include Shizuku+ and debugging",null,()->OffSwitch.full(this,offFull.isChecked()));
+  autoApps=item("App","Turn off for an app",()->AutoPanel.open(this));
+  tileRow=item("QS","Quick Settings tile",this::addTile);
   group("Services");
   tKey=tile("nav_key","AI key",()->show(1,cardKey));
   tFcm=tile("nav_bell","FCM protection",()->show(2,cardFcm));
-  group("Tools");
-  Tile installer=tile("ic_package","APK installer",()->startActivity(new Intent(this,Installer.class)));
-  installer.state.setText("APK, APKS, APKM and XAPK");
-  installer.state.setTextColor(SOFT);
-  installer.detail.setVisibility(View.GONE);
-  tColors=tile("nav_palette","System colours",()->show(3,cardColors));
+  tShots=tile("ic_screenshot","Screenshots",()->show(4,cardShots));
   tWall=tile("nav_palette","Theme and wallpapers",()->show(3,cardTheme));
-  tBattery=tile("nav_battery","Battery",()->show(4,null));
+  group("What Hyperfix needs");
+  tShizuku=tile("ic_bolt","Shizuku",this::manageShizuku);
+  tKeeper=tile("ic_accessibility","Accessibility",this::manageKeeper);
+  tPower=tile("nav_battery","Battery restrictions",this::managePower);
+  tile("ic_renew","Background autostart",this::manageAutostart).set(OFF,"Check in HyperOS",null);
+  box=root;
+  button("Setup guide",()->Setup.show(this));
   resumed=label("",13,SOFT);resumed.setPadding(dp(6),dp(14),0,0);
   label("Hyperfix "+version()+"\nShizuku API © 2021 RikkaW, MIT licence included.",12,SOFT).setPadding(dp(6),dp(6),0,0);
 
-  page("AI key",null);
-  section("Listening",true);cardKey=lastCard;
+  page("Buttons",null);
+  section("AI key",true);cardKey=lastCard;
   continuous=master("Continuous listening",this::toggleContinuous);
   continuousStatus=sheet();
 
-  section("Actions",true);
-  keySingle=item("1×","Single press",()->chooseKeyAction(true));
-  keyDouble=item("2×","Double press",()->chooseKeyAction(false));
-  item("Hold","Long press",null).setText("Set in HyperOS");
-  sub("Options");
+  keySingle=item("1×","Single press",()->chooseKeyAction(0));
+  keyDouble=item("2×","Double press",()->chooseKeyAction(1));
+  keyHold=item("Hold","Long press",()->chooseKeyAction(2));
+  keyHint=label("",13,WARN);
+
+  section("Options",true);
   keyLocked=toggle("On the lock screen","Only flashlight, camera, media and sound actions.",
    on->{KeyActions.Config c=keyConfig();c.locked=on;saveKeyConfig(c);});
   keyVibrate=toggle("Vibrate on action",null,
    on->{KeyActions.Config c=keyConfig();c.vibrate=on;saveKeyConfig(c);});
-  keyHint=label("",13,WARN);
+  holdPanel=new HoldPanel(this);
+  item("Fix","Circle to Search",()->CirclePanel.open(this)).setText("Check and repair");
   showKeyConfig();
 
   section("Power button",true);
-  label("HyperOS shortcuts · Review settings before applying changes.",14,SOFT);
-  button("Hold 0.5 s · Gemini",()->PowerPanel.open(this,PowerShortcut.GEMINI));
-  button("Double press · Google Wallet",()->PowerPanel.open(this,PowerShortcut.WALLET));
+  item("Hold","Hold for 0.5 seconds",()->PowerPanel.open(this,PowerShortcut.GEMINI)).setText("Gemini");
+  item("2×","Double press",()->PowerPanel.open(this,PowerShortcut.WALLET)).setText("Google Wallet");
 
   page("Notifications",null);
-  section("Push notifications",true);cardFcm=lastCard;
+  section("FCM protection",true);cardFcm=lastCard;
   label("Keeps Play Services out of HyperOS freezes and reconnects GMS when the connection drops.",14,SOFT);
   fcmGuardToggle=master("FCM protection",this::toggleFcmGuard);
   fcmGuardStatus=sheet();
   button("History · Last 24 hours",()->Insights.openHistory(this));
-  section("FCM details",false);
+  section("Apps",true);
+  push=new PushPanel(this);
+  section("Details",false);
   fcmDetails=sheet();
   Button inspect=button("Full check now");
   LinearLayout fcm=sheet();
@@ -925,12 +1082,7 @@ public class Main extends Activity {
    }).start();
   });
 
-
-  section("App protection",true);
-  label("FCM protection monitors your selections. System changes stay in place until you undo them.",14,SOFT);
-  new PushPanel(this);
-
-  page("Appearance",null);
+  page("Style",null);
   section("System colours",true);cardColors=lastCard;
   monetState=label("Open this page with Shizuku running to read the colours.",15,MINT);
   label("Monet colours of the shade, Settings and Material apps. Restore previous undoes the last change.",14,SOFT);
@@ -966,12 +1118,12 @@ public class Main extends Activity {
   lb[0].setOnClickListener(x->pickWallpaper(true));
   lb[1].setOnClickListener(x->keepCurrentWallpaper(true,false));
 
-  page("Battery",null);
-  section("Current session",true);
+  page("Tools",null);
+  section("Battery now",true);
   live=new LiveBattery(this,box,lastCard);
-  section("Discharge",true);
+  section("Battery measurement",true);
   dischargePanel(WHITE,SOFT);
-  section("Android usage",false);
+  section("Battery use by app",false);
   label("Estimates since the last charge. A dash means no data.",14,SOFT);
   Button[] rc=buttons("Read usage","Copy summary");
   Button read=rc[0],copy=rc[1];
@@ -993,9 +1145,14 @@ public class Main extends Activity {
    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Hyperfix",Report.share(raw)));toast("Summary copied without the app list");
   });
 
+  section("Screenshots",true);cardShots=lastCard;
+  shots=new ShotPanel(this);
 
+  section("APK installer",true);
+  label("Installs APK, APKS, APKM and XAPK files.",14,SOFT);
+  button("Choose files…",()->startActivity(new Intent(this,Installer.class)));
 
-  String[][] items={{"Dashboard","nav_dashboard"},{"AI key","nav_key"},{"Notifications","nav_bell"},{"Appearance","nav_palette"},{"Battery","nav_battery"}};
+  String[][] items={{"Home","nav_dashboard"},{"Buttons","nav_key"},{"Notifications","nav_bell"},{"Style","nav_palette"},{"Tools","nav_tools"}};
   for(int i=0;i<items.length;i++)navItem(nav,i,items[i][0],items[i][1]);
   select(b!=null?b.getInt("tab",0):0);
  }
@@ -1005,7 +1162,6 @@ public class Main extends Activity {
  private Button[] monetButtons;
  private volatile String monetRaw,monetSpec;
  private volatile boolean monetBusy;
- private boolean monetTried;
  private void readMonet(String spec){
   if(monetBusy)return;
   monetBusy=true;
@@ -1072,7 +1228,8 @@ public class Main extends Activity {
  }
 
  // AI key actions: saved in "keyConfig" and sent to the worker (operation 20) when it listens.
- private TextView keySingle,keyDouble,keyHint;
+ private TextView keySingle,keyDouble,keyHold,keyHint;
+ private HoldPanel holdPanel;
  private Switch keyLocked,keyVibrate;
  private boolean keySync;
  KeyActions.Config keyConfig(){
@@ -1088,22 +1245,24 @@ public class Main extends Activity {
  }
  private String keySummary(){
   KeyActions.Config c=keyConfig();
-  return "1× "+actionName(c.single)+" · 2× "+actionName(c.twice);
+  return "1× "+actionName(c.single)+" · 2× "+actionName(c.twice)+" · Hold "+actionName(c.hold);
  }
  private void showKeyConfig(){
   KeyActions.Config c=keyConfig();
   keySingle.setText(actionName(c.single));
   keyDouble.setText(actionName(c.twice));
+  keyHold.setText(actionName(c.hold));
+  holdPanel.refresh();
   keySync=true;keyLocked.setChecked(c.locked);keyVibrate.setChecked(c.vibrate);keySync=false;
-  say(keyHint,c.locked && !KeyActions.safe(c.single) && !KeyActions.safe(c.twice)?"Neither chosen action runs on the lock screen.":"");
+  say(keyHint,c.locked && !KeyActions.safe(c.single) && !KeyActions.safe(c.twice) && !KeyActions.safe(c.hold)?"No chosen action runs on the lock screen.":"");
  }
- private void saveKeyConfig(KeyActions.Config c){
+ void saveKeyConfig(KeyActions.Config c){
   String raw=c.format();
   if(KeyActions.parse(raw)==null){toast("Invalid key settings");showKeyConfig();return;}
   if(raw.equals(Bridge.prefs(this).getString("keyConfig",KeyActions.DEFAULT)))return;
   Bridge.prefs(this).edit().putString("keyConfig",raw).apply();
   showKeyConfig();
-  if(!active)return;
+  if(!active && !Bridge.prefs(this).getBoolean("wantKey",false))return;
   Context a=getApplicationContext();
   new Thread(()->{
    String r;
@@ -1112,20 +1271,32 @@ public class Main extends Activity {
    h.post(()->{if(m!=null && m.startsWith("!") && !isDestroyed())toast(m.substring(1));});
   },"Hyperfix-keycfg").start();
  }
- private void chooseKeyAction(boolean single){
+ private void assignKey(int slot,String action){
   KeyActions.Config c=keyConfig();
-  String current=single?c.single:c.twice;
-  int checked=current.startsWith("app:")?KeyActions.IDS.length-1:java.util.Arrays.asList(KeyActions.IDS).indexOf(current);
-  new AlertDialog.Builder(this).setTitle(single?"Single press":"Double press")
-   .setSingleChoiceItems(KeyActions.NAMES,checked,(d,i)->{
+  if(slot==0)c.single=action;
+  else if(slot==1)c.twice=action;
+  else c.hold=action;
+  saveKeyConfig(c);
+  if(slot==2)holdPanel.review();
+ }
+ private void chooseKeyAction(int slot){
+  KeyActions.Config c=keyConfig();
+  String current=slot==0?c.single:slot==1?c.twice:c.hold;
+  java.util.List<String> ids=new java.util.ArrayList<>();
+  if(slot==2)ids.add("system");
+  ids.addAll(java.util.Arrays.asList(KeyActions.IDS));
+  String[] names=new String[ids.size()];
+  for(int i=0;i<names.length;i++)names[i]=KeyActions.name(ids.get(i));
+  int checked=ids.indexOf(current.startsWith("app:")?"app":current);
+  AlertDialog.Builder chooser=new AlertDialog.Builder(this).setTitle(new String[]{"Single press","Double press","Long press"}[slot])
+   .setSingleChoiceItems(names,checked,(d,i)->{
     d.dismiss();
-    String id=KeyActions.IDS[i];
-    if(id.equals("app")){chooseKeyApp(single);return;}
-    KeyActions.Config n=keyConfig();
-    if(single)n.single=id;else n.twice=id;
-    saveKeyConfig(n);
-   }).setNeutralButton("Try current",(d,w)->tryKeyAction(current))
-   .setNegativeButton("Cancel",null).show();
+    String id=ids.get(i);
+    if(id.equals("app"))chooseKeyApp(slot);else assignKey(slot,id);
+   }).setNegativeButton("Cancel",null);
+  if(!"system".equals(current) && !"none".equals(current))
+   chooser.setNeutralButton("Try current",(d,w)->tryKeyAction(current));
+  chooser.show();
  }
  // Runs one action now through the worker (operation 21), as the key would.
  private void tryKeyAction(String action){
@@ -1138,7 +1309,7 @@ public class Main extends Activity {
    h.post(()->{if(!isDestroyed() && !m.isEmpty())toast(m);});
   },"Hyperfix-keytry").start();
  }
- private void chooseKeyApp(boolean single){
+ private void chooseKeyApp(int slot){
   android.content.pm.PackageManager pm=getPackageManager();
   java.util.List<String[]> apps=new java.util.ArrayList<>();
   java.util.Set<String> seen=new java.util.HashSet<>();
@@ -1151,15 +1322,15 @@ public class Main extends Activity {
   String[] names=new String[apps.size()];
   for(int i=0;i<names.length;i++)names[i]=apps.get(i)[0];
   new AlertDialog.Builder(this).setTitle("Open an app").setItems(names,(d,i)->{
-   KeyActions.Config n=keyConfig();
-   if(single)n.single="app:"+apps.get(i)[1];else n.twice="app:"+apps.get(i)[1];
-   saveKeyConfig(n);
+   assignKey(slot,"app:"+apps.get(i)[1]);
   }).setNegativeButton("Cancel",null).show();
  }
- Switch toggle(String title,String info,java.util.function.Consumer<Boolean> changed){
+ Switch toggle(String title,String info,java.util.function.Consumer<Boolean> changed){return toggle(title,info,false,changed);}
+ Switch toggle(String title,String info,boolean checked,java.util.function.Consumer<Boolean> changed){
   Switch sw=new Switch(this);Expressive.style(sw);sw.setText(title);sw.setTextSize(16);sw.setTextColor(WHITE);sw.setPadding(dp(4),dp(10),0,info==null?dp(10):0);
   box.addView(sw,new LinearLayout.LayoutParams(-1,-2));
   if(info!=null)label(info,13,SOFT).setPadding(dp(4),0,dp(56),dp(8));
+  sw.setChecked(checked);
   sw.setOnCheckedChangeListener((x,on)->{if(!keySync)changed.accept(on);});
   return sw;
  }

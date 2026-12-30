@@ -7,59 +7,82 @@
   <a href="#credits">Credits</a>
 </p>
 
-Press the AI button once to search what’s on your screen. Press it twice to open the camera. When a notification arrives late, check whether Google Play services is still connected.
+Press the AI button once to search what’s on your screen. Press it twice to open the camera. When a notification arrives late, check whether Google Play services is still connected. When you want all of it off, tap one Quick Settings tile.
 
 **Hyperfix** brings these everyday controls together on the **Xiaomi 18 Pro CN**. It uses [Shizuku](https://github.com/RikkaApps/Shizuku) to work with HyperOS without root. Pick the features you need and leave the rest switched off.
+
+## New in 1.64
+
+- **One switch for everything**, in Home and as a **Quick Settings tile**. It turns off the Hyperfix functions and, if you want, Shizuku+ and debugging. Tap again to bring back only what was on.
+- **Turn off for an app.** Choose apps that turn everything off while they are open. It comes back by itself after you leave them, also on mobile data.
+- **Clearer pages.** Home, Buttons, Notifications, Style and Tools. App lists and detailed settings open as pages, with far fewer dialogs.
+- **More control.** Long press actions for the AI key, Circle to Search diagnosis, FCM profiles for several apps and screenshots kept out of the camera folder.
+
+See the [release notes](https://github.com/sammydeni/Hyperfix/releases/latest) for the full list.
 
 ## Tour
 
 <a href="https://github.com/sammydeni/Hyperfix/releases/download/v1.40/Hyperfix-Tour-EN.mp4"><img align="right" width="216" src="docs/showcase/tour.gif" alt="Silent preview of the Hyperfix tour. Select to download the video with sound."></a>
 
-**[Get the 30-second tour with sound](https://github.com/sammydeni/Hyperfix/releases/download/v1.40/Hyperfix-Tour-EN.mp4)** · English · MP4 · 5 MB
+**[Get the 30-second tour with sound](https://github.com/sammydeni/Hyperfix/releases/download/v1.40/Hyperfix-Tour-EN.mp4)** · English · MP4 · 5 MB. Recorded with version 1.40, so some menus have moved.
 
-**AI key** · Assign separate actions to single and double presses. Start Circle to Search, toggle the flashlight, control music or launch an app. HyperOS keeps the long press.
+**Home** · Turn everything on or off and see the state of each service and permission at a glance.
 
-**Power button** · In **AI key → Power button**, enable or disable the Google assistant shortcut (hold for 0.5 seconds) and Google Wallet (double press) independently. Choose Gemini in Google first. Hyperfix leaves your default assistant and payment app unchanged.
+**Buttons** · Assign actions to single, double and long presses of the AI key: Circle to Search, camera, flashlight, music, sound modes, any app and more. Long press stays with HyperOS unless you release its Do Not Disturb shortcut, which you can restore later. Check and repair Circle to Search after an update. Turn the Google assistant and Google Wallet shortcuts of the Power button on or off.
 
-**Alerts** · Review up to 24 hours of local events by app, network state and failed attempts. Check the Firebase Cloud Messaging (FCM) connection and reconnect Google Play services when needed. Manage Auto unstop, Aurogon, Autostart and battery exemptions per app. Optional nighttime protection keeps deep Doze enabled and requires a working network. After an observed outage, Hyperfix requests a reconnect if the network returns and the push socket is still missing. History shows the first 15 minutes of recorded handoffs and failures after an overnight outage. A handoff does not guarantee a visible notification. Delivery still depends on the network, Google and the receiving app.
+**Notifications** · Keep the Firebase Cloud Messaging (FCM) connection of Google Play services alive and reconnect it after an outage. Choose protections for each app, or set a default profile for several apps and, if you want, for new ones. Review up to 24 hours of local events. A handoff to an app does not guarantee a visible notification. Delivery still depends on the network, Google and the receiving app.
 
-**APK installer** · Review the package, version and signing certificate in English before installing an APK or a set of splits. Android or HyperOS may still show system prompts. Only install software you trust.
+**Style** · Pick a system colour palette and keep separate home and lock screen wallpapers. Optional theme protection can help keep an applied MTZ theme from resetting. [Read the alarm warning first](#permissions-and-limits).
 
-**Style** · Pick a system colour palette and set home and lock screen wallpapers separately. Optional theme protection can help keep an applied MTZ theme from resetting. [Read the alarm warning first](#permissions-and-limits).
-
-**Battery** · Automatically start on unplug and save on reconnect, or use manual controls. Compare screen-on and screen-off drain, deep Doze and per-app estimates across the last seven measurements.
+**Tools** · Measure battery drain from unplug to reconnect, with live readings and the last seven reports. Move new screenshots out of the camera folder, so Google Photos can leave them out of its backup. Install APKs and split packages after reviewing their version and signing certificate.
 
 <br clear="all">
-
-## Live battery readings
-
-Open **Battery → Current session** to review screen time, drain, standby and app usage without stopping the measurement. Readings refresh every 30 seconds while the page is open. Android may update energy estimates less frequently.
 
 ## Screenshots
 
 <p align="center">
-  <a href="docs/showcase/dashboard.png"><img src="docs/showcase/dashboard.png" width="32%" alt="Hyperfix dashboard and service status"></a>
-  <a href="docs/showcase/ai-key.png"><img src="docs/showcase/ai-key.png" width="32%" alt="AI key shortcuts and listening controls"></a>
-  <a href="docs/showcase/guide.png"><img src="docs/showcase/guide.png" width="32%" alt="Built-in setup guide"></a>
+  <a href="docs/showcase/dashboard.png"><img src="docs/showcase/dashboard.png" width="32%" alt="Home with the main switch, Turn off for an app and the Quick Settings tile"></a>
+  <a href="docs/showcase/ai-key.png"><img src="docs/showcase/ai-key.png" width="32%" alt="Buttons page with the AI key actions and options"></a>
+  <a href="docs/showcase/guide.png"><img src="docs/showcase/guide.png" width="32%" alt="Built-in setup guide with its eight sections"></a>
 </p>
 
-*Dashboard, AI key and setup guide. Cropped from the 1.40 development build on a Xiaomi 18 Pro CN running Android 17 and HyperOS 4.0.33.*
+*Home, Buttons and the setup guide. Cropped, with one app name removed, from the 1.64 development build on a Xiaomi 18 Pro CN running Android 17 and HyperOS 4.0.37.*
 
 ## Quick start
 
-Other models and firmware versions may use different system services or key codes. Open the [full setup guide](app/src/main/assets/SETUP.md) here or tap **Setup guide** on the dashboard.
+Other models and firmware versions may use different system services or key codes. Open the [full setup guide](app/src/main/assets/SETUP.md) here or tap **Setup guide** in Home.
 
 1. Install the APK and start [Shizuku](https://shizuku.rikka.app/guide/setup/) using wireless debugging. Authorise Hyperfix in Shizuku. Check the service after every reboot.
 2. Allow **Background autostart** and set battery saver to **No restrictions** for Hyperfix and Shizuku. Enable notifications. The optional Accessibility service helps keep Hyperfix alive.
 3. In HyperOS Settings, search for **AI button**. Set **Single tap → None** to prevent conflicts. Disable other button remappers.
 4. For Circle to Search, enable Google services and update [Google](https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox) and [Speech Recognition & Synthesis](https://play.google.com/store/apps/details?id=com.google.android.tts). Both were present in the tested setup. Set Google as your digital assistant and allow screen context. [Availability varies by device](https://support.google.com/android/answer/14508957?hl=en).
-5. In **AI key**, configure the single and double press actions. Turn on **Continuous listening** and test the physical button on an unlocked screen. HyperOS handles long presses.
+5. In **Buttons**, choose the AI key actions. Turn on **Continuous listening** and test the physical button on an unlocked screen. Long press stays with HyperOS by default.
+6. Optional: in **Home**, tap **Quick Settings tile** to add the switch to the notification shade.
+
+## Turning everything off
+
+The switch in **Home**, the **Quick Settings tile** and **Turn on** in the notification do the same thing. Settings and FCM history are kept.
+
+| | Any Shizuku manager | Shizuku+ with its automation plugin |
+| --- | --- | --- |
+| AI key, FCM protection, screenshots | Off and on | Off and on |
+| Shizuku server | Unchanged | Stopped for every app, then started again |
+| USB and Wireless debugging | Unchanged | Off, then back to how they were |
+| Turn off for an app | Not available | Available, needs the Accessibility service |
+
+With Shizuku+, turn on **Allow automation apps** in the manager. That option lets any installed app ask Shizuku+ to start or stop, so decide whether you accept it. Hyperfix never turns it on. Keep **TCP mode** on to restart without Wi-Fi. After a phone restart, Shizuku+ must start once on Wi-Fi first. Turn off **Include Shizuku+ and debugging** to stop only the Hyperfix functions.
+
+Hyperfix checks which app is in front only if you choose apps in **Turn off for an app**. It does not change or hide anything inside other apps, and Developer options and Accessibility stay on.
+
+## Without a Shizuku manager
+
+An external manager remains the default. Keep it if you use Shizuku with other apps. On an Android 12+ phone without one, the APK can host a single service for Hyperfix alone. Use an authorised Linux computer with Android platform tools, the matching trusted APK and the project scripts. In **Home → Shizuku**, tap **Allow once**, then run `bash scripts/local-service.sh Hyperfix.apk` within two minutes. Keep the terminal open. End the session from **Home → Shizuku**. A new session requires approval after process death or reboot.
 
 ## Permissions and limits
 
 Hyperfix declares REQUEST_INSTALL_PACKAGES so external installer lists such as Morphe Manager can discover it. Choose Hyperfix Installer in the calling app. Installation still requires your confirmation and Shizuku.
 
-Shizuku grants powerful shell-level access. The AI key listener filters for the dedicated key. Accessibility is optional and cannot read window contents. The Google assistant may receive screen context when invoked. Hyperfix stores preferences, selected app names and saved wallpapers locally. No analytics or tracking SDK is included. Review diagnostics before sharing.
+Shizuku grants powerful shell-level access. Hyperfix uses a fixed set of operations and never opens a general shell for other apps. The AI key listener filters for the dedicated key. Accessibility is optional, cannot read window contents and is told which app is in front only if you use **Turn off for an app**. The Google assistant may receive screen context when invoked. Hyperfix stores preferences, selected app names and saved wallpapers locally. No analytics or tracking SDK is included. Review diagnostics before sharing.
 
 FCM protection can change HyperOS background restrictions for Google Play services. Turning off monitoring does not necessarily undo earlier system changes.
 

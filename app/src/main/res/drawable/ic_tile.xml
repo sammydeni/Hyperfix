@@ -1,0 +1,2 @@
+<!-- The app icon in one colour, cropped to fill the tile. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="58" android:viewportHeight="58"><group android:translateX="-18" android:translateY="-19"><path android:strokeColor="#FFFFFFFF" android:strokeWidth="6" android:strokeLineCap="round" android:pathData="M66,35 A23,23 0,1 0,69 53"/><path android:fillColor="#FFFFFFFF" android:pathData="M47,32L51.5,43.5L63,48L51.5,52.5L47,64L42.5,52.5L31,48L42.5,43.5Z"/></group></vector>

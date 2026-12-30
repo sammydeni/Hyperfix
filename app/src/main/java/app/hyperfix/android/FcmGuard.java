@@ -13,7 +13,7 @@ final class FcmGuard {
  static final java.util.regex.Pattern EVENT=java.util.regex.Pattern.compile(
    "^\\s*([0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}) net=[^:]*: (.*)$");
  static final java.util.regex.Pattern PACKAGE=java.util.regex.Pattern.compile("[a-zA-Z][a-zA-Z0-9_]*([.][a-zA-Z][a-zA-Z0-9_]*)+");
- static final java.util.regex.Pattern STOPPED=java.util.regex.Pattern.compile("(?m)^package:(\\S+)\\s.*\\bstopped=true\\b");
+ static final java.util.regex.Pattern STOPPED=java.util.regex.Pattern.compile("(?m)^package:(\\S+)[ \\t]+.*?\\bstopped=(true|false)\\b");
  static final java.util.regex.Pattern ACTIVE_NETWORK=java.util.regex.Pattern.compile("(?m)^Active default network: [0-9]+\\s*$");
  static final java.util.regex.Pattern NO_NETWORK=java.util.regex.Pattern.compile("(?m)^Active default network: none\\s*$");
 
@@ -102,6 +102,34 @@ final class FcmGuard {
  // True only when ConnectivityService names an active default network; unknown output is not a confirmation.
  static boolean networkConfirmed(String out){return ACTIVE_NETWORK.matcher(out).find();}
 
+ private static Map<String,Boolean> stoppedStates(FcmStatus.Query q)throws Exception{
+  java.util.regex.Matcher rows=STOPPED.matcher(q.read("/system/bin/cmd","package","list","packages","-U","--user","0","--show-stopped"));
+  Map<String,Boolean> states=new HashMap<>();
+  while(rows.find())states.put(rows.group(1),Boolean.valueOf(rows.group(2)));
+  return states;
+ }
+ static boolean recoverStopped(FcmStatus.Query q,State s,String clock)throws Exception{
+  Map<String,Boolean> before=stoppedStates(q);
+  if(before.isEmpty()){s.lastError=clock+" · Cannot read stopped apps";return false;}
+  List<String> attempted=new ArrayList<>();
+  for(String pkg:s.unstop){
+   if(!Boolean.TRUE.equals(before.get(pkg)) || !PACKAGE.matcher(pkg).matches())continue;
+   q.read("/system/bin/cmd","package","unstop","--user","0",pkg);
+   attempted.add(pkg);
+  }
+  if(attempted.isEmpty())return false;
+  Map<String,Boolean> after=stoppedStates(q);
+  for(String pkg:attempted){
+   if(Boolean.FALSE.equals(after.get(pkg))){
+    s.history.add(FcmHistory.Kind.RECOVERED,pkg);s.unstopped++;s.lastUnstop=clock;
+   }else{
+    s.lastError=clock+" · Auto unstop not verified";
+    s.history.add(FcmHistory.Kind.UNVERIFIED,pkg);
+   }
+  }
+  return true;
+ }
+
  // One pass. Returns true when a write or broadcast was attempted.
  static boolean step(FcmStatus.Query q,State s,long nowMs,String clock)throws Exception{
   s.checks++;
@@ -162,13 +190,7 @@ final class FcmGuard {
   if(writer && !s.unstop.isEmpty()){
    // A swipe from Recents force-stops the app on HyperOS and GMS cannot wake it: clear the
    // stopped state of the chosen apps, like FCM Fix's Auto unstop.
-   java.util.regex.Matcher st=STOPPED.matcher(q.read("/system/bin/cmd","package","list","packages","-U","--user","0","--show-stopped"));
-   while(st.find()){
-    String pkg=st.group(1);
-    if(!s.unstop.contains(pkg))continue;
-    q.read("/system/bin/cmd","package","unstop","--user","0",pkg);
-    s.history.add(FcmHistory.Kind.WAKE,pkg);s.unstopped++;s.lastUnstop=clock;acted=true;
-   }
+   acted|=recoverStopped(q,s,clock);
   }
   if(writer && nowMs-s.lastGreezer>=GREEZER_MS){
    // Defence in depth after system_server restarts: disable the explicit GMS limiter, keep GMS allowed.

@@ -2,6 +2,12 @@ package app.hyperfix.android;
 class Check {
  public static void main(String[] args) throws Exception {
  checkPower();
+ checkAiMapping();
+ GestureCheck.run();
+ CircleTest.run();
+ PauseTest.run();
+ ProfileTest.run();
+ SessionTest.run();
  // Morphe filters the exported APK VIEW handlers by declared installer permission.
  var doc=javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
      .parse(new java.io.File("app/src/main/AndroidManifest.xml"));
@@ -110,6 +116,13 @@ class Check {
    "via NO_RESTRICT_APP","GMS freezes · 2\nFreeze log · 12-15 10:09 → 21:36","PowerKeeper MILLET list · present","game list) · GMS present",
    "\nGREEZER\n","\nCONFIGURATION\n","\nGOOGLE PLAY SERVICES\nApp · enabled","\nHYPEROS FCM FIX\nApp · enabled"})
   if(!fcm.contains(want))throw new AssertionError("Stato FCM: "+want);
+ // GcmService in the main process, no ".persistent" (Play Services on 22/12); then no process at all.
+ for(String running:new String[]{FcmStatus.GOOGLE,FcmStatus.GOOGLE+".persistent",FcmStatus.GOOGLE+":snet"}){
+  String r=FcmStatus.report(cmd->cmd[0].endsWith("/pm")?"package:"+cmd[cmd.length-1]+"\n":
+    cmd[0].endsWith("/pidof")&&java.util.Arrays.asList(cmd).subList(1,cmd.length).contains(running)?"77\n":"");
+  String gms=r.substring(r.indexOf("GOOGLE PLAY SERVICES"),r.indexOf("HYPEROS FCM FIX"));
+  if(gms.contains("Process · running")==running.endsWith(":snet"))throw new AssertionError("Processo GMS: "+running);
+ }
  if(fcm.contains("1234")||fcm.contains("SEGRETO")||fcm.contains("056433C6")||fcm.contains("10999"))throw new AssertionError("Dati FCM esposti");
  if(!FcmStatus.socket(tcp.replace(" 10255 "," 1 "),10255).equals("FCM socket · none established by GMS") || !FcmStatus.socket("Permission denied",1).contains("unreadable") ||
     !FcmStatus.gcm("No services").contains("not available") || !FcmStatus.night("null").equals("not set") ||
@@ -264,13 +277,20 @@ class Check {
    if(cmd[0].equals("/system/bin/pidof"))return fixRunning?"1\n":"";
    if(cmd[0].equals("/system/bin/settings"))return "com.google.android.gms\n";
    if(c.equals("/system/bin/cmd package list packages -U --user 0 --show-stopped"))
-    return "package:a.chosen stopped=true uid:10001\npackage:z.other stopped=true uid:10002\npackage:c.notstopped stopped=false uid:10003\n";
+    return "package:a.chosen stopped="+unstopped.isEmpty()+" uid:10001\npackage:z.other stopped=true uid:10002\npackage:c.notstopped stopped=false uid:10003\n";
    if(c.startsWith("/system/bin/cmd package unstop --user 0 ")){unstopped.add(cmd[5]);return "";}
    return "";
   },st,0,"09:00");
   if(fixRunning?!unstopped.isEmpty():!unstopped.equals(java.util.List.of("a.chosen")) || st.unstopped!=1 || !FcmGuard.describe(st,true).contains("WAKE CLOSED APPS\nApps chosen · 3\nWake-ups · 1, last 09:00"))
    throw new AssertionError("Auto unstop: "+unstopped);
   if(!fixRunning && FcmGuard.load(FcmGuard.save(st)).unstopped!=1)throw new AssertionError("Riattivazioni salvate");
+ }
+ {
+  FcmGuard.State st=new FcmGuard.State();
+  st.unstop=java.util.List.of("a.chosen");
+  if(FcmGuard.recoverStopped(cmd->"Unknown option",st,"10:00")||!st.lastError.contains("Cannot read"))throw new AssertionError("Unreadable stopped status");
+  FcmGuard.recoverStopped(cmd->"package:a.chosen uid:10001 stopped=true",st,"10:01");
+  if(st.unstopped!=0||st.history.latest().get(0).kind!=FcmHistory.Kind.UNVERIFIED)throw new AssertionError("Unverified unstop");
  }
  // Counters survive a worker restart; GMS's connect counter may restart after a reboot.
  {
@@ -518,5 +538,70 @@ class Check {
    PowerShortcut.handle(f,s+":apply:null");
    if(f.writes!=1 || !"OK".equals(PowerShortcut.handle(f,s+":restore:null")) || !f.value.equals("null"))throw new AssertionError();
   }
+ }
+ // Moving screenshots out of DCIM, on real files in a temporary folder.
+ static void checkShots()throws Exception{
+  for(String n:new String[]{"Screenshot_1.png","a.JPG","b.jpeg","c.webp"})if(!Shots.image(n))throw new AssertionError(n);
+  for(String n:new String[]{".pending-1798669038-S.png",".trashed-1-S.png","S.pending.png","S.png.tmp","S.mp4",".nomedia",".png"})if(Shots.image(n))throw new AssertionError(n);
+  java.io.File root=java.nio.file.Files.createTempDirectory("shots").toFile();
+  java.io.File from=new java.io.File(root,"DCIM/Screenshots"),to=new java.io.File(root,"Pictures/Screenshots");
+  long t=1798064000000L;
+  Shots none=new Shots(from,to,t);
+  if(none.pass(t)!=-1 || none.waiting()!=0 || to.exists())throw new AssertionError("Missing folder");
+  from.mkdirs();to.mkdirs();
+  shot(from,"old.png","old",t-60000);shot(from,"new.png","new",t+500);shot(from,".pending-1-p.png","p",t+500);shot(from,"clip.mp4","v",t+500);
+  shot(to,"new.png","kept",t-90000);
+  Shots s=new Shots(from,to,t+700); // Same second as the switch: the file date has no milliseconds on some systems.
+  if(s.pass(t+1000)!=Shots.SETTLE_MS || s.moved!=0)throw new AssertionError("Moved too early");
+  if(s.pass(t+2000)!=Shots.SETTLE_MS-1000)throw new AssertionError("Wait");
+  // Still being written: the wait starts again.
+  shot(from,"new.png","new, longer",t+2000);
+  if(s.pass(t+4000)!=Shots.SETTLE_MS || s.moved!=0)throw new AssertionError("Moved while changing");
+  if(s.pass(t+7000)!=-1 || s.moved!=1 || s.last!=t+7000 || !s.error.isEmpty())throw new AssertionError("Not moved");
+  if(!text(to,"new.png").equals("kept") || !text(to,"new (1).png").equals("new, longer") || new java.io.File(to,"new (1).png").lastModified()!=t+2000)
+   throw new AssertionError("Name or date");
+  if(s.waiting()!=1 || !new java.io.File(from,"old.png").exists() || !new java.io.File(from,".pending-1-p.png").exists() || !new java.io.File(from,"clip.mp4").exists())
+   throw new AssertionError("Touched other files");
+  // Empty files wait; existing ones move only on request.
+  shot(from,"empty.png","",t+8000);
+  s.pass(t+9000);
+  if(s.pass(t+20000)!=Shots.SETTLE_MS || s.moved!=1)throw new AssertionError("Empty file");
+  new java.io.File(from,"empty.png").delete();
+  if(new Shots(from,to,0).all(t+30000)!=1 || !text(to,"old.png").equals("old") || s.waiting()!=0)throw new AssertionError("Existing files");
+  // The target cannot be created: the file stays and the reason is shown.
+  shot(from,"x.png","x",t+40000);
+  Shots bad=new Shots(from,new java.io.File(from,"clip.mp4/no"),t);
+  bad.pass(t+41000);
+  if(bad.pass(t+45000)!=-1 || bad.moved!=0 || bad.error.isEmpty() || !new java.io.File(from,"x.png").exists())throw new AssertionError("Failure");
+  try(java.util.stream.Stream<java.nio.file.Path> w=java.nio.file.Files.walk(root.toPath())){w.sorted(java.util.Comparator.reverseOrder()).forEach(p->p.toFile().delete());}
+ }
+ static void shot(java.io.File dir,String name,String text,long date)throws Exception{
+  java.io.File f=new java.io.File(dir,name);
+  java.nio.file.Files.write(f.toPath(),text.getBytes());
+  if(!f.setLastModified(date))throw new AssertionError();
+ }
+ static String text(java.io.File dir,String name)throws Exception{return new String(java.nio.file.Files.readAllBytes(new java.io.File(dir,name).toPath()));}
+ static void checkAiMapping()throws Exception{
+  String[] value={"zen_mode"};int[] changes={0};
+  FcmStatus.Query q=cmd->{
+   if(cmd[0].equals("/system/bin/am")&&cmd[1].equals("get-current-user"))return "0";
+   if(!cmd[0].equals("/system/bin/settings")||!cmd[1].equals("--user")||!cmd[2].equals("0")
+     || !cmd[4].equals("system")||!cmd[5].equals("long_press_mi_ai_key"))throw new AssertionError();
+   if(cmd[3].equals("get"))return value[0];
+   if(!cmd[3].equals("put")||cmd.length!=7)throw new AssertionError();
+   changes[0]++;value[0]=cmd[6];return "";
+  };
+  if(!AiMapping.handle(q,"release").equals("none")||!AiMapping.handle(q,"restore").equals("zen_mode"))throw new AssertionError();
+  value[0]="unrecognized";
+  for(String op:new String[]{"restore","release","release;id","none"})AiMapping.handle(q,op);
+  if(changes[0]!=2)throw new AssertionError("Unexpected AI assignment");
+  KeyActions.Config c=KeyActions.parse("single=circle;double=camera;locked=1;vibrate=1");
+  if(!"system".equals(c.hold)||!c.locked||!c.vibrate)throw new AssertionError("Legacy config");
+  c.single="circle";c.twice="camera";c.hold="torch";
+  if(!KeyActions.parse(c.format()).format().equals(c.format()))throw new AssertionError("Round trip");
+  for(String id:KeyActions.IDS)if(!id.equals("app") && KeyActions.parse("hold="+id)==null)throw new AssertionError(id);
+  for(String id:new String[]{"circle","system"})if(KeyActions.safe(id))throw new AssertionError();
+  for(String raw:new String[]{"single=voice","double=system","hold=1","hold=voice;hold=none","hold=app:com.bad x","hold=stop"})
+   if(KeyActions.parse(raw)!=null)throw new AssertionError(raw);
  }
 }

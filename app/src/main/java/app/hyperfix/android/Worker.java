@@ -3,17 +3,45 @@ import android.os.*;
 import java.util.concurrent.TimeUnit;
 import java.io.*;
 public final class Worker extends Binder {
- public Worker(){}
+ private final int ownerUid;
+ public Worker(){ownerUid=-1;}
+ Worker(android.content.Context context,int uid){ownerUid=uid;KeyRunner.context=context;}
  // Shizuku 13+ passes a Context when the service has this constructor (used for the flashlight).
- public Worker(android.content.Context context){KeyRunner.context=context;}
+ public Worker(android.content.Context context){this(context,-1);}
+ // Watch the Shizuku server itself. The UI process can disappear without ending the listener.
+ private IBinder server;
+ private synchronized String startListener(IBinder guard,IBinder binder)throws RemoteException{
+  if(binder==null || !binder.isBinderAlive())return "Shizuku disconnected.";
+  if(server!=binder){
+   binder.linkToDeath(()->{
+    synchronized(Worker.this){
+     if(server!=binder)return;
+     server=null;
+     KeyReader.command(9,null);
+    }
+   },0);
+   server=binder;
+  }
+  return KeyReader.command(8,guard);
+ }
  @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags) throws RemoteException {
+  if(ownerUid!=-1&&!SessionRules.owner(ownerUid,Binder.getCallingUid()))throw new SecurityException("Hyperfix only");
   if(code==16777115){System.exit(0);return true;}
-  if(code<1 || code>32 || code==22 || code==24 || code==25 || reply==null) return false;
+  if(code<1 || code>38 || code==22 || code==24 || code==25 || reply==null) return false;
   data.enforceInterface("app.hyperfix.android.start");
   if(code==23)return wallpaper(reply,data.dataAvail()>0 && "lock".equals(data.readString()));
   String result;
   try {
-   if(code==32)result=PowerShortcut.handle(Report::read,data.readString());
+   if(code>=36){
+    int saved=code!=37&&data.dataAvail()>0?DebugShutdown.parse(data.readString()):-1;
+    if(data.dataAvail()!=0||!Screen.unlocked(null))result="Unlock the screen. Debugging was not changed.";
+    else if(code==37)result=""+DebugShutdown.snapshot(Report::read);
+    else if(code==38)result=""+DebugShutdown.restore(Report::read,saved);
+    else result=DebugShutdown.arm(Report::read,saved,android.os.Process.myPid(),DebugShutdown::launch);
+   }
+   else if(code==35)result=ShotLoop.handle(data.dataAvail()>0?data.readString():null);
+   else if(code==33)result=AiMapping.handle(Report::read,data.readString());
+   else if(code==32)result=PowerShortcut.handle(Report::read,data.readString());
    else if(code==31)result=sample(true);
    else if(code==30)result=FcmLoop.history(data.dataAvail()>0&&"clear".equals(data.readString()));
    else if(code==29)result=FcmPolicy.control(Report::read,data.readString());
@@ -30,6 +58,7 @@ public final class Worker extends Binder {
    else if(code==12)result=KeyReader.status();
    else if(code==11)result=FcmStatus.report(Report::read);
    else if(code==10)result=sample(false);
+   else if(code==8)result=startListener(data.readStrongBinder(),data.readStrongBinder());
    else if(code>=3)result=KeyReader.command(code,(code>=7 && code<=9)?data.readStrongBinder():null);
    else result=code==2?Report.capture():launch(false);
   }catch(Exception e){result="Operation failed · "+e.getClass().getSimpleName();}

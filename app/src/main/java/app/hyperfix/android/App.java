@@ -10,6 +10,7 @@ public final class App extends Application {
  @Override public void onCreate(){
   super.onCreate();
   Bridge.app=this;
+  ProfileSync.listen(this);
   ChargeCycle.listen(this);
   Watch.sync(this);
   Walls.listen(this);

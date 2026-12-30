@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
-javac --release 17 -encoding UTF-8 -d "$d" app/src/main/java/app/hyperfix/android/{Report,PowerShortcut,HardwareKey,Gestures,Discharge,FcmStatus,FcmPolicy,FcmHistory,SessionStats,FcmGuard,Monet,KeyActions,AlarmList}.java tests/Check.java
+javac --release 17 -encoding UTF-8 -d "$d" app/src/main/java/app/hyperfix/android/{Report,Shots,AiMapping,PowerShortcut,HardwareKey,Gestures,Discharge,FcmStatus,FcmPolicy,ProfileRules,SessionRules,DebugShutdown,AutoRules,CircleCheck,PauseRules,FcmHistory,SessionStats,FcmGuard,Monet,KeyActions,AlarmList}.java tests/{Check,GestureCheck,CircleTest,PauseTest,ProfileTest,SessionTest}.java
 # Same file set as ./unita fcm-status: it must compile on its own.
 javac --release 17 -encoding UTF-8 -d "$d/fcm" app/src/main/java/app/hyperfix/android/{Report,FcmStatus}.java scripts/FcmCheck.java
 awk -f scripts/battery.awk tests/hyperos.txt >"$d/filtered"

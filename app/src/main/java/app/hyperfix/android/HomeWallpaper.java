@@ -11,7 +11,7 @@ import android.widget.Toast;
 import java.io.InputStream;
 
 // Sets an image as the home screen wallpaper only (FLAG_SYSTEM): the lock screen wallpaper and the
-// theme's lock screen style stay as they are. Reached from the share sheet or from Appearance.
+// theme's lock screen style stay as they are. Reached from the share sheet or from Style.
 public class HomeWallpaper extends Activity {
  @Override protected void onCreate(Bundle b){
   super.onCreate(b);

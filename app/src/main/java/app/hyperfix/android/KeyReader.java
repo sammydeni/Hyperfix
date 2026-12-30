@@ -90,83 +90,175 @@ final class KeyReader {
   } finally { Os.close(fd); }
  }
 
+ // Actions run on one queue thread: the reader keeps reading the key (and the hold timer stays on
+ // time) while an action waits for am, and actions keep the order of the gestures.
+ private static java.util.concurrent.ExecutorService actions;
+ private static synchronized void queue(Runnable r){
+  if(actions==null)actions=java.util.concurrent.Executors.newSingleThreadExecutor(t->{
+   Thread th=new Thread(t,"Hyperfix-AI-action");th.setDaemon(true);return th;
+  });
+  actions.execute(r);
+ }
+ private static void stopVoice(){}
+
  private static String read(int mode,IBinder guard,StructPollfd[] fds)throws Exception{
   boolean background=mode>=7;
-  HardwareKey key=new HardwareKey();
+  Gestures.Key key=new Gestures.Key();
   Gestures gestures=new Gestures();
-  ByteBuffer event=ByteBuffer.allocate(HardwareKey.SIZE).order(ByteOrder.nativeOrder());
+  byte[] buffer=new byte[HardwareKey.SIZE*64];
+  ByteBuffer events=ByteBuffer.wrap(buffer).order(ByteOrder.nativeOrder());
   long end=mode==8?Long.MAX_VALUE:SystemClock.elapsedRealtime()+(background?300000:90000);
-  boolean eligible=false;
-  String last="";
-  int count=0;
+  Press press=new Press(mode,guard);
   synchronized(KeyReader.class){
    result=mode==8?"Continuous listening on.":background?"Test running · you can go back to Home.":mode==6
       ?"Listening · press briefly for Circle to Search.":"Listening · press and release the AI key.";
   }
   if(mode==8)TrialGuard.notifyService(guard,result,false);
-  while(!cancel){
-   long now=SystemClock.elapsedRealtime();
-   if(now>=end)return background?"Test finished · "+count+" gestures. "+last:"Timed out · no complete press.";
-   int ready=Os.poll(fds,gestures.pollTimeout(now,end));
-   if(cancel || fds[1].revents!=0)break;
-   Gestures.Action action=Gestures.Action.NONE;
-   if(ready==0){
-    action=gestures.expire(SystemClock.elapsedRealtime());
-   }else{
-    if((fds[0].revents & OsConstants.POLLIN)==0)return "AI key disconnected.";
-    int n=Os.read(fds[0].fd,event.array(),0,HardwareKey.SIZE);
-    if(n!=HardwareKey.SIZE)return "Unknown event format.";
-    if(event.getShort(16)!=1 || event.getShort(18)!=689)continue;
-    boolean wasDown=key.isDown();
-    boolean complete=key.completed(event);
-    if(!background){
-     if(!complete)continue;
-     if(mode==3)return "AI key 689 · press and release detected through Shizuku.";
-     return key.shortPress()?SHORT_PRESS:"Long press or invalid duration · no action.";
-    }
-    long timeUs=event.getLong(0)*1000000L+event.getLong(8);
-    if(!wasDown && key.isDown()){
-     KeyActions.Config cfg=KeyRunner.config;
-     gestures.doubleEnabled=mode!=8 || !cfg.twice.equals("none");
-     eligible=Screen.unlocked(guard) || (mode==8 && lockedAllowed(cfg,guard));
-     if(eligible)gestures.down(timeUs);
-     else{
-      gestures.reset();
-      if(mode==8)synchronized(KeyReader.class){result="Continuous · "+count+" · Press ignored: phone locked and lock screen actions off.";}
+  // A started voice hold always gets its STOP: release, lost events, stop, timeout or error.
+  try{
+   while(!cancel){
+    long now=SystemClock.elapsedRealtime();
+    if(now>=end)return background?"Test finished · "+press.count+" gestures. "+press.last:"Timed out · no complete press.";
+    int ready=Os.poll(fds,gestures.pollTimeout(now,end));
+    if(cancel || fds[1].revents!=0)break;
+    if(ready>0){
+     if((fds[0].revents & OsConstants.POLLIN)==0)return "AI key disconnected.";
+     // All pending events first: a release read late still counts as released before the timer.
+     int n=Os.read(fds[0].fd,buffer,0,buffer.length);
+     if(n<=0 || n%HardwareKey.SIZE!=0)return "Unknown event format.";
+     for(int o=0;o<n && !cancel;o+=HardwareKey.SIZE){
+      long timeUs=events.getLong(o)*1000000L+events.getLong(o+8);
+      int k=key.feed(events.getShort(o+16),events.getShort(o+18),events.getInt(o+20),timeUs);
+      if(k==Gestures.Key.IGNORE)continue;
+      if(k==Gestures.Key.DROPPED){
+       // Lost events: the gesture is unknown, so nothing runs and a started voice stops.
+       press.eligible=false;
+       if(gestures.cancel())stopVoice();
+       continue;
+      }
+      if(!background){
+       if(k!=Gestures.Key.RELEASE)continue;
+       if(mode==3)return "AI key 689 · press and release detected through Shizuku.";
+       return key.shortPress()?SHORT_PRESS:"Long press or invalid duration · no action.";
+      }
+      if(k==Gestures.Key.PRESS)press.down(gestures,timeUs);
+      else if(press.eligible)press.handle(gestures,gestures.up(timeUs,key.durationUs(),SystemClock.elapsedRealtime()));
      }
     }
-    if(complete && eligible)action=gestures.up(timeUs,key.durationUs(),SystemClock.elapsedRealtime());
+    // Also when events keep arriving: the hold fires at 300 ms, never waiting for the release.
+    for(Gestures.Action a;!cancel && (a=gestures.expire(SystemClock.elapsedRealtime()))!=Gestures.Action.NONE;)press.handle(gestures,a);
    }
-   if(action==Gestures.Action.NONE)continue;
-   if(HardwareKey.remapping(capabilities()))return "Test stopped · Magic Rear is active.";
-   if(cancel)continue;
-   boolean unlocked=Screen.unlocked(guard);
-   if(action==Gestures.Action.LONG){last="Long · handled by HyperOS.";}
-   else if(mode!=8){
-    if(!unlocked)continue;
-    last=action==Gestures.Action.SINGLE?"Single · "+Worker.launch(false):"Double · "+Worker.launch(true);
-   }else{
-    KeyActions.Config cfg=KeyRunner.config;
-    String chosen=action==Gestures.Action.SINGLE?cfg.single:cfg.twice;
-    String which=action==Gestures.Action.SINGLE?"Single · ":"Double · ";
-    // Locked: only harmless actions, only if enabled; with the screen off, not from a pocket.
-    String skip=unlocked?null:!cfg.locked?"ignored, phone locked."
-      :!KeyActions.safe(chosen)?"ignored, not allowed while locked."
-      :!Screen.interactive(guard) && Pocket.covered(KeyRunner.context)?"ignored, proximity sensor covered.":null;
-    if(skip!=null){
-     synchronized(KeyReader.class){result="Continuous · "+count+" · "+which+KeyActions.name(chosen)+" "+skip;}
-     continue;
-    }
-    last=which+KeyRunner.run(chosen);
-   }
-   count++;
-   synchronized(KeyReader.class){result=(mode==8?"Continuous · ":"Test running · ")+count+" · "+last;}
-   if(mode==8)TrialGuard.notifyService(guard,result,false);
+   return "Test stopped.";
+  }finally{
+   press.closed=true;
+   if(gestures.cancel())stopVoice();
   }
-  return "Test stopped.";
+ }
+
+ // Settings are read at DOWN for the whole press; single and double read them when they run.
+ private static final class Press {
+  final int mode;
+  final IBinder guard;
+  boolean eligible;
+  volatile boolean closed;
+  String holdId;
+  volatile int count;
+  volatile String last="";
+  Press(int mode,IBinder guard){this.mode=mode;this.guard=guard;}
+
+  void down(Gestures g,long timeUs){
+   long receivedAt=SystemClock.elapsedRealtime();
+   KeyActions.Config cfg=KeyRunner.config;
+   boolean unlocked=Screen.unlocked(guard);
+   Gestures.Hold hold=Gestures.Hold.SYSTEM;
+   holdId=null;
+   if(mode==8){
+    holdId=cfg.hold;
+    hold=Gestures.Hold.of(holdId,!Gestures.SYSTEM.equals(holdId) && free());
+    // Locked: voice never, a hold action only if lock screen actions allow it.
+    if(!unlocked && (hold==Gestures.Hold.VOICE || (hold==Gestures.Hold.ACTION && !(cfg.locked && KeyActions.safe(holdId)))))
+     hold=Gestures.Hold.NONE;
+   }
+   g.doubleEnabled=mode!=8 || !cfg.twice.equals("none");
+   eligible=unlocked || (mode==8 && lockedAllowed(cfg));
+   if(eligible)handle(g,g.press(timeUs,receivedAt,hold));
+   else{
+    g.reset();
+    if(mode==8)status("Press ignored: phone locked and lock screen actions off.",false);
+   }
+  }
+
+  void handle(Gestures g,Gestures.Action action){
+   if(action==Gestures.Action.HOLD_STOP){
+    stopVoice();
+    status("Hold · voice release requested.",true);
+    return;
+   }
+   if(action==Gestures.Action.NONE)return;
+   if(cancel){if(action==Gestures.Action.HOLD_START)g.notStarted();return;}
+   if(action==Gestures.Action.HOLD_START){
+    String skip=!free()?"AI key long press not free.":!Screen.unlocked(guard)?"phone locked.":null;
+    if(skip!=null){g.notStarted();status("Hold · voice ignored, "+skip,false);return;}
+    done("Hold · voice start requested.");
+    return;
+   }
+   if(action==Gestures.Action.LONG){
+    Gestures.Hold h=g.mode();
+    done(h==Gestures.Hold.SYSTEM?(holdId==null||Gestures.SYSTEM.equals(holdId)?"Long · handled by HyperOS.":"Hold · ignored, HyperOS long press not free."):h==Gestures.Hold.VOICE?"Hold · released before voice started.":"Hold · no action.");
+    return;
+   }
+   boolean unlocked=Screen.unlocked(guard);
+   if(mode!=8){
+    if(!unlocked)return;
+    boolean twice=action==Gestures.Action.DOUBLE;
+    queue(()->{
+     String r;
+     if(cancel||closed||!Screen.unlocked(guard))return;
+     try{r=Worker.launch(twice);}catch(Exception e){r="failed · "+e.getClass().getSimpleName();}
+     done((twice?"Double · ":"Single · ")+r);
+    });
+    return;
+   }
+   KeyActions.Config cfg=KeyRunner.config;
+   String chosen,which;
+   if(action==Gestures.Action.HOLD){
+    if(!free()){status("Hold · ignored, AI key long press not free.",false);return;}
+    chosen=holdId;which="Hold · ";
+   }else if(action==Gestures.Action.SINGLE){chosen=cfg.single;which="Single · ";}
+   else{chosen=cfg.twice;which="Double · ";}
+   if(chosen==null)return;
+   // Locked: only harmless actions, only if enabled; with the screen off, not from a pocket.
+   String skip=unlocked?null:!cfg.locked?"ignored, phone locked."
+     :!KeyActions.safe(chosen)?"ignored, not allowed while locked."
+     :!Screen.interactive(guard) && Pocket.covered(KeyRunner.context)?"ignored, proximity sensor covered.":null;
+   if(skip!=null){status(which+KeyActions.name(chosen)+" "+skip,false);return;}
+   queue(()->{
+    if(cancel||closed)return;
+    if(!Screen.unlocked(guard) && (!cfg.locked || !KeyActions.safe(chosen)))return;
+    if(action==Gestures.Action.HOLD && !free())return;
+    done(which+KeyRunner.run(chosen));
+   });
+  }
+
+  private boolean free(){
+   try{return AiPolicy.free();}catch(Throwable e){return false;}
+  }
+  private void done(String text){
+   synchronized(KeyReader.class){count++;last=text;}
+   status(text,true);
+  }
+  private void status(String text,boolean counted){
+   String r;
+   synchronized(KeyReader.class){
+    if(cancel||closed)return;
+    r=(mode==8?"Continuous · ":"Test running · ")+count+" · "+text;
+    result=r;
+   }
+   if(mode==8 && counted)TrialGuard.notifyService(guard,r,false);
+  }
  }
  // Also with the screen off: the proximity check runs only once the action is known.
- private static boolean lockedAllowed(KeyActions.Config cfg,IBinder guard){
-  return cfg.locked && (KeyActions.safe(cfg.single) || KeyActions.safe(cfg.twice));
+ private static boolean lockedAllowed(KeyActions.Config cfg){
+  return cfg.locked && (KeyActions.safe(cfg.single) || KeyActions.safe(cfg.twice) || KeyActions.safe(cfg.hold));
  }
 }

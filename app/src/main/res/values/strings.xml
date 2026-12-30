@@ -1,3 +1,3 @@
 <resources>
- <string name="keeper">Keeps Hyperfix running after it is swiped away from Recents or the phone restarts. It receives no events, does not read the screen and does not filter keys.</string>
+ <string name="keeper">Keeps Hyperfix running after it is swiped away from Recents or the phone restarts. It does not read the screen and does not filter keys. If you choose apps in Turn off for an app, it also tells Hyperfix which app is in front. Otherwise it receives no events.</string>
 </resources>

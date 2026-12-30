@@ -8,7 +8,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-// Periodic check, kept only while key listening or FCM protection is wanted. Shizuku+ hands its
+// Periodic check, kept only while a background service is wanted. Shizuku+ hands its
 // binder only to running processes, so after a reboot or a Shizuku restart nothing would bring
 // the daemon back until the app is opened. The job starts (or thaws) this process: Shizuku+ then
 // delivers its binder and Resume restarts what is missing. When the daemon runs it only asks
@@ -22,7 +22,9 @@ public final class Watch extends JobService {
   JobScheduler js=a.getSystemService(JobScheduler.class);
   if(js==null)return;
   SharedPreferences p=Bridge.prefs(a);
-  boolean want=p.getBoolean("wantFcm",false) || p.getBoolean("wantKey",false) || Walls.wanted(a) || DrmGuard.wanted(a);
+  // Paused listeners need no periodic restart; Resume still enforces the pause when it runs.
+  boolean listeners=!PauseControl.paused(a) && (p.getBoolean("wantFcm",false) || p.getBoolean("wantKey",false) || ShotPanel.wanted(a) || ProfileSync.enabled(a));
+  boolean want=listeners || Walls.wanted(a) || DrmGuard.wanted(a);
   if(!want){js.cancel(ID);return;}
   if(js.getPendingJob(ID)!=null)return;
   js.schedule(new JobInfo.Builder(ID,new ComponentName(a,Watch.class))

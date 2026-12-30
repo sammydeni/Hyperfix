@@ -14,6 +14,7 @@ final class FcmHistory {
   FAILED("Broadcast failed"), IDLE("Entered Doze"), AWAKE("Exited Doze"),
   OFFLINE("No network"), ONLINE("Network available"), LOST("Push connection missing"),
   CONNECTED("Push connected"), RETRY("Reconnect requested"), WAKE("Unstop requested"),
+  RECOVERED("Stopped flag cleared"), UNVERIFIED("Unstop not verified"),
   REPAIR("GMS exemption restored");
   final String label;
   Kind(String label){this.label=label;}

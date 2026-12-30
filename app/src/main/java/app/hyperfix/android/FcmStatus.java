@@ -45,7 +45,7 @@ final class FcmStatus {
   out.append("GREEZER\n").append(greezer(query.read("/system/bin/dumpsys","-t","10","greezer"),uid));
   out.append("CONFIGURATION\nGMS in the PowerKeeper MILLET list · ").append(millet(list))
     .append("\nNight protection (game list) · ").append(night(game))
-    .append("\nGOOGLE PLAY SERVICES\n").append(entry(query,exemptions,GOOGLE,GOOGLE+".persistent"))
+    .append("\nGOOGLE PLAY SERVICES\n").append(entry(query,exemptions,GOOGLE,GOOGLE+".persistent",GOOGLE))
     .append("\nHYPEROS FCM FIX\n").append(entry(query,exemptions,FIX,FIX+":guard"))
     .append("\nRead-only check. The GMS log covers recent events only.");
   return out.toString();
@@ -110,9 +110,9 @@ final class FcmStatus {
     .append("\nLast offline · ").append(offlineTo==null?"since "+offlineFrom.substring(6)+", still ongoing":span(offlineFrom,offlineTo))
     .append("\nWithout network no message can arrive: GMS delivers them when the connection is back.\n");
   if(!stopped.isEmpty()){
-   out.append("Lost, app stopped · ").append(stopped.size()).append(stopped.size()==1?" app\n":" apps\n");
+   out.append("Blocked at delivery, app stopped · ").append(stopped.size()).append(stopped.size()==1?" app\n":" apps\n");
    for(String app:stopped)out.append("  - ").append(app).append('\n');
-   out.append("An app swiped away from Recents stays stopped until you open it again.\n");
+   out.append("Historical attempts only. Auto unstop can restore future delivery after a swipe.\n");
   }
   return out.toString();
  }
@@ -171,11 +171,16 @@ final class FcmStatus {
   return s/3600+" h "+(s%3600)/60+" min";
  }
 
- private static String entry(Query query,String exemptions,String pkg,String process)throws Exception{
+ // Any of the processes counts: recent Play Services run GcmService in the main process, older ones
+ // in ".persistent". pidof matches whole names, so ":snet" or ".ui" alone never count.
+ private static String entry(Query query,String exemptions,String pkg,String... processes)throws Exception{
   String enabled=query.read("/system/bin/pm","list","packages","-e","--user","0",pkg);
   if(!Pattern.compile("(?m)^package:"+Pattern.quote(pkg)+"\\r?$").matcher(enabled).find())
    return "App · not installed or disabled";
-  boolean active=query.read("/system/bin/pidof",process).trim().matches("[0-9]+( +[0-9]+)*");
+  String[] pidof=new String[processes.length+1];
+  pidof[0]="/system/bin/pidof";
+  System.arraycopy(processes,0,pidof,1,processes.length);
+  boolean active=query.read(pidof).trim().matches("[0-9]+( +[0-9]+)*");
   String mode="not found";
   for(String line:exemptions.split("\\r?\\n")){
    String[] fields=line.split(",");
